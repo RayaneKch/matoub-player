@@ -1,0 +1,1126 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import datetime
+import functools
+import hashlib
+import html
+import http.server
+import json
+import re
+import shutil
+import sys
+import unicodedata
+import webbrowser
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import quote
+
+# --------------------------------------------------------------------------- #
+# Config
+# --------------------------------------------------------------------------- #
+
+SITE_TITLE = "Matoub Lounès · Player"
+ARTIST = "Matoub Lounès"
+REPO_URL = "https://github.com/RayaneKch/matoub-player"
+SITE_URL = "https://rayanekch.github.io/matoub-player/"
+
+ROOT = Path(__file__).resolve().parent
+PLAIN_DIR = ROOT / "plain lyrics"
+SYNCED_DIR = ROOT / "synced lyrics"
+WEB_DIR = ROOT / "web"
+LINKS_FILE = ROOT / "links.json"
+AUDIO_FILES = (ROOT / "audio.json", ROOT / "audio-manual.json")
+TRACK_ORDER_FILE = ROOT / "track-order.json"  # song order per album (wins over audio.json)
+OUT_DIR = ROOT / "site"
+ALL_ZIP = "matoub-lounes-lyrics.zip"  # every lyric (.txt + .lrc), built into site/
+
+# --------------------------------------------------------------------------- #
+# Helpers
+# --------------------------------------------------------------------------- #
+
+SLUG_MAP = {"ɣ": "gh", "ɛ": "e", "ε": "e", "œ": "oe", "æ": "ae"}
+
+
+def nfc(s: str) -> str:
+    return unicodedata.normalize("NFC", s)
+
+
+def esc(s: str) -> str:
+    return html.escape(s, quote=True)
+
+
+def slugify(text: str) -> str:
+    text = nfc(text).lower()
+    for src, dst in SLUG_MAP.items():
+        text = text.replace(src, dst)
+    text = unicodedata.normalize("NFD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+    return text or "untitled"
+
+
+def unique(slug: str, taken: set[str]) -> str:
+    candidate, n = slug, 2
+    while candidate in taken:
+        candidate = f"{slug}-{n}"
+        n += 1
+    taken.add(candidate)
+    return candidate
+
+
+def read_text(path: Path) -> str:
+    text = path.read_text(encoding="utf-8-sig")
+    return nfc(text).replace("\r\n", "\n").replace("\r", "\n")
+
+
+def fmt_time(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 60}:{s % 60:02d}"
+
+
+# --------------------------------------------------------------------------- #
+# LRC parsing
+# --------------------------------------------------------------------------- #
+
+TIMESTAMP = re.compile(r"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]")
+TAG = re.compile(r"^\[([A-Za-z]+):(.*)\]\s*$")
+
+
+def parse_lrc(text: str) -> tuple[dict[str, str], list[tuple[float, str]]]:
+    tags: dict[str, str] = {}
+    lines: list[tuple[float, str]] = []
+    for raw in text.split("\n"):
+        raw = raw.strip()
+        if not raw:
+            continue
+        stamps = TIMESTAMP.findall(raw)
+        if stamps:
+            body = TIMESTAMP.sub("", raw).strip()
+            for minutes, seconds in stamps:
+                lines.append((int(minutes) * 60 + float(seconds.replace(":", ".")), body))
+            continue
+        m = TAG.match(raw)
+        if m:
+            tags[m.group(1).lower()] = m.group(2).strip()
+    lines.sort(key=lambda item: item[0])
+    return tags, lines
+
+
+def parse_length(value: str | None) -> int | None:
+    m = re.fullmatch(r"(\d+):(\d{1,2})(?:\.\d+)?", value or "")
+    return int(m.group(1)) * 60 + int(m.group(2)) if m else None
+
+
+# --------------------------------------------------------------------------- #
+# Data model
+# --------------------------------------------------------------------------- #
+
+
+@dataclass
+class Song:
+    title: str
+    slug: str
+    plain: str
+    plain_path: Path
+    lrc_path: Path | None = None
+    lrc_tags: dict[str, str] = field(default_factory=dict)
+    lrc_lines: list[tuple[float, str]] = field(default_factory=list)
+    audio_url: str | None = None
+    album: "Album | None" = None
+    gi: int = -1  # global track index (position in assets/tracks.js)
+    volume: str = ""  # e.g. "Vol1 - Asirem" for albums released as two volumes, else ""
+
+    @property
+    def key(self) -> str:
+        """Key used in audio.json / links.json: 'album folder/[volume folder/]song'."""
+        return "/".join(x for x in (self.album.dirname, self.volume, self.title) if x)
+
+    @property
+    def url(self) -> str:
+        return f"{self.album.slug}/{self.slug}/"
+
+    @property
+    def duration(self) -> float:
+        last = self.lrc_lines[-1][0] if self.lrc_lines else 0
+        length = parse_length(self.lrc_tags.get("length"))
+        return float(max(length or 0, last + 5)) if length else last + 15
+
+
+@dataclass
+class Album:
+    dirname: str
+    title: str
+    year: int | None
+    slug: str
+    cover_url: str | None = None
+    index: int = -1
+    archive_url: str | None = None  # https://archive.org/details/<item>, taken from the audio links
+    songs: list[Song] = field(default_factory=list)
+
+
+def order_key(*parts: str) -> str:
+    """'1996 - Tiɣṛi n Yemma', 'Vol1 - Asirem', 'Asirem' -> slug key used to look up track numbers."""
+    return "/".join(slugify(p) for p in parts if p)
+
+
+def archive_item(url: str | None) -> str | None:
+    m = re.match(r"https://archive\.org/download/([^/]+)/", url or "")
+    return m.group(1) if m else None
+
+
+def collect(warnings: list[str], audio: dict) -> list[Album]:
+    if not PLAIN_DIR.is_dir():
+        sys.exit(f"Can't find '{PLAIN_DIR.name}/' next to build.py")
+
+    albums: list[Album] = []
+    taken_albums: set[str] = set()
+    unordered: list[str] = []
+    synced_albums = {nfc(p.name): p for p in SYNCED_DIR.iterdir() if p.is_dir()} if SYNCED_DIR.is_dir() else {}
+
+    for adir in sorted((p for p in PLAIN_DIR.iterdir() if p.is_dir()), key=lambda p: nfc(p.name)):
+        dirname = nfc(adir.name)
+        m = re.match(r"^(\d{4}) - (.+)$", dirname)
+        year, title = (int(m.group(1)), m.group(2).strip()) if m else (None, dirname)
+        album = Album(dirname, title, year, unique(slugify(dirname), taken_albums))
+        album.cover_url = audio["covers"].get(dirname)
+
+        # songs are either directly in the album folder, or in Vol1/Vol2 subfolders
+        # (an album released as two volumes). Same layout under 'synced lyrics/'.
+        sdir = synced_albums.pop(dirname, None)
+        synced: dict[tuple[str, str], Path] = {}
+        if sdir:
+            for f in sdir.rglob("*.lrc"):
+                vol = nfc(f.parent.name) if f.parent != sdir else ""
+                synced[(vol, nfc(f.stem).strip())] = f
+
+        groups: list[tuple[str, Path]] = [("", adir)] + [
+            (nfc(v.name), v) for v in sorted((p for p in adir.iterdir() if p.is_dir()), key=lambda p: nfc(p.name))
+        ]
+        taken_songs: set[str] = set()
+        for vol, gdir in groups:
+            # album order = track number from the MP3 tags; songs without one go last, A-Z
+            def track_no(p: Path, vol=vol) -> tuple:
+                n = audio["tracks"].get(order_key(dirname, vol, nfc(p.stem).strip()))
+                return (0, n, "") if n is not None else (1, 0, slugify(p.stem))
+
+            files = sorted(gdir.glob("*.txt"), key=track_no)
+            if files and all(track_no(f)[0] == 1 for f in files):
+                unordered.append(f"{dirname}{'/' + vol if vol else ''}")
+            for f in files:
+                song_title = nfc(f.stem).strip()
+                song = Song(
+                    title=song_title,
+                    slug=unique(slugify(song_title), taken_songs),
+                    plain=read_text(f).strip(),
+                    plain_path=f,
+                    album=album,
+                    volume=vol,
+                )
+                song.audio_url = audio["songs"].get(song.key)
+                if song.audio_url and not album.archive_url:
+                    item = archive_item(song.audio_url)
+                    album.archive_url = f"https://archive.org/details/{item}" if item else None
+                lrc = synced.pop((vol, song_title), None)
+                if lrc:
+                    song.lrc_path = lrc
+                    song.lrc_tags, song.lrc_lines = parse_lrc(read_text(lrc))
+                else:
+                    warnings.append(f"no .lrc for: {song.key}")
+                album.songs.append(song)
+
+        for vol, leftover in synced:
+            warnings.append(f".lrc without matching .txt: {dirname}/{vol + '/' if vol else ''}{leftover}")
+        albums.append(album)
+
+    for leftover in synced_albums:
+        warnings.append(f"synced album without plain album: {leftover}")
+    if unordered:
+        warnings.append(
+            f"no track numbers for {len(unordered)} album/volume group(s), e.g. '{unordered[0]}': songs are A-Z there. "
+            "Add them to track-order.json."
+        )
+
+    albums.sort(key=lambda a: (a.year or 0, a.dirname))
+    return albums
+
+
+# --------------------------------------------------------------------------- #
+# HTML
+# --------------------------------------------------------------------------- #
+
+FAVICON = "data:image/svg+xml," + quote(
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>"
+    "<rect width='100' height='100' rx='22' fill='#ee6c3f'/>"
+    "<text x='50' y='72' font-size='64' text-anchor='middle' fill='white'>♪</text></svg>"
+)
+
+_ICONS = {
+    "play": '<path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14z"/>',
+    "pause": '<path fill="currentColor" d="M6.5 4h3.5v16H6.5zM14 4h3.5v16H14z"/>',
+    "next": '<path fill="currentColor" d="M6 18l8.5-6L6 6v12zM16 6h2.2v12H16z"/>',
+    "prev": '<path fill="currentColor" d="M18 6l-8.5 6 8.5 6V6zM5.8 6H8v12H5.8z"/>',
+    "shuffle": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></g>',
+    "repeat": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></g>',
+    "repeat-one": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3M11 10h1.2v4.5"/></g>',
+    "lyrics": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h13"/></g>',
+    "volume": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></g>',
+    "search": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></g>',
+    "download": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16"/></g>',
+    "external": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4 10 14M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></g>',
+    "queue": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h13M3 12h13M3 18h7M16 15l5 3-5 3z"/></g>',
+    "moon": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></g>',
+    "expand": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></g>',
+    "help": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></g>',
+    "share": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></g>',
+    "info": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></g>',
+    "close": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></g>',
+    "plus": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></g>',
+    "home": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 3l9 8M5 10v10h5v-6h4v6h5V10"/></g>',
+    "palette": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18 1.7 1.7 0 0 0 1.3-2.8 1.7 1.7 0 0 1 1.3-2.8h2.9A3.5 3.5 0 0 0 21 12a9 9 0 0 0-9-9z"/><circle cx="7.6" cy="11.4" r="1.1" fill="currentColor"/><circle cx="9.9" cy="7.4" r="1.1" fill="currentColor"/><circle cx="14.6" cy="7.4" r="1.1" fill="currentColor"/></g>',
+    "check": '<path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M4 12.6l5 5L20 6.4"/>',
+    "chevron": '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/>',
+}
+
+
+def ic(name: str, cls: str = "ic") -> str:
+    return f'<svg class="{cls}" aria-hidden="true" focusable="false"><use href="#i-{name}"/></svg>'
+
+
+SPRITE = (
+    '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>'
+    + "".join(f'<symbol id="i-{k}" viewBox="0 0 24 24">{v}</symbol>' for k, v in _ICONS.items())
+    + "</defs></svg>"
+)
+
+# (value, label, page background, accent) — keep in sync with the palettes in web/style.css
+THEMES = [
+    ("", "Default", "#000000", "#ee6c3f"),
+    ("dracula", "Dracula", "#21222c", "#bd93f9"),
+    ("catppuccin", "Catppuccin Mocha", "#11111b", "#cba6f7"),
+    ("catppuccin-macchiato", "Catppuccin Macchiato", "#181926", "#c6a0f6"),
+    ("catppuccin-frappe", "Catppuccin Frappé", "#232634", "#ca9ee6"),
+    ("catppuccin-latte", "Catppuccin Latte", "#dce0e8", "#8839ef"),
+    ("nord", "Nord", "#242933", "#88c0d0"),
+    ("rose-pine", "Rosé Pine", "#191724", "#c4a7e7"),
+    ("rose-pine-moon", "Rosé Pine Moon", "#232136", "#c4a7e7"),
+    ("rose-pine-dawn", "Rosé Pine Dawn", "#faf4ed", "#907aa9"),
+    ("tokyo-night", "Tokyo Night", "#1a1b26", "#7aa2f7"),
+    ("solarized-dark", "Solarized Dark", "#002b36", "#268bd2"),
+    ("solarized-light", "Solarized Light", "#fdf6e3", "#268bd2"),
+]
+
+
+def theme_menu() -> str:
+    """Theme dropdown: each entry previews its palette on hover."""
+    out = []
+    for value, label, bg, accent in THEMES:
+        out.append(
+            f'<button type="button" class="themeopt" role="option" data-theme="{value}" '
+            f'data-name="{esc(label)}" data-color="{bg}" data-accent="{accent}" '
+            f'aria-selected="{"true" if value == "" else "false"}">'
+            f'<span class="sw" style="--sw-bg:{bg};--sw-accent:{accent}" aria-hidden="true"></span>'
+            f'<span class="tname">{esc(label)}</span>'
+            f'<span class="tick" aria-hidden="true">{ic("check")}</span></button>'
+        )
+    return "".join(out)
+
+# Set by build() before pages are rendered: every album, for the sidebar library.
+LIBRARY: list["Album"] = []
+
+
+def cover_img(url: str | None, cls: str) -> str:
+    if url:
+        return f'<img class="{cls}" src="{esc(url)}" alt="" loading="lazy" decoding="async">'
+    return f'<span class="{cls} ph" aria-hidden="true">♪</span>'
+
+
+def cover_link(url: str | None, cls: str, title: str, play: str = "") -> str:
+    """Cover that opens the full-size image in a new tab (plain placeholder if there is none)."""
+    if not url:
+        return cover_img(url, cls)
+    return (
+        f'<a class="coverlink" href="{esc(url)}" {play} rel="noopener noreferrer" '
+        f'title="Open cover image" aria-label="Open cover image of {esc(title)}">{cover_img(url, cls)}</a>'
+    )
+
+
+SHORTCUTS = [
+    ("Space", "Play / pause"),
+    ("← →", "Back / forward 5 seconds"),
+    ("N · P", "Next / previous song"),
+    ("S · R", "Shuffle · repeat"),
+    ("M", "Mute"),
+    ("Q", "Open the queue"),
+    ("L", "Go to the lyrics of the current song"),
+    ("F", "Fullscreen lyrics (on a song page)"),
+    ("/", "Search"),
+    ("?", "This list"),
+    ("Esc", "Close panels / leave fullscreen"),
+]
+SHORTCUTS_HTML = "<dl class=\"keys\">" + "".join(f"<dt>{''.join(f'<kbd>{esc(k)}</kbd>' for k in key.split(' ') if k != '·')}</dt><dd>{esc(what)}</dd>" for key, what in SHORTCUTS) + "</dl>"
+
+
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def layout(
+    *,
+    title: str,
+    body: str,
+    root: str,
+    description: str = "",
+    home: bool = False,
+    path: str = "",  # page address relative to the site root, e.g. "about/" or "album/song/"
+    image: str = "",
+    jsonld: dict | None = None,
+) -> str:
+    page_title = SITE_TITLE if home else f"{title} · {SITE_TITLE}"
+    desc = description or SITE_TITLE
+    canonical = SITE_URL + path
+    og_image = image or SITE_URL + "assets/icons/og.png"
+    ld = (
+        '<script type="application/ld+json">' + json.dumps(jsonld, ensure_ascii=False).replace("</", "<\\/") + "</script>\n"
+        if jsonld
+        else ""
+    )
+    home_href = root or "./"
+    lib = "".join(
+        f'<a class="libitem" href="{root}{a.slug}/" data-slug="{a.slug}">{cover_img(a.cover_url, "libcover")}'
+        f'<span class="libtext"><span class="libtitle">{esc(a.title)}</span>'
+        f'<span class="libsub">{a.year or ""} · {plural(len(a.songs), "song")}</span></span></a>'
+        for a in LIBRARY
+    )
+    legal = (
+        f'<footer class="legal"><p>Lyrics © {esc(ARTIST)} and his rights holders. Preserved here for cultural '
+        f'and educational purposes. Rights holder and want something removed? '
+        f'<a href="{REPO_URL}/issues">Open an issue</a>. Audio streams from archive.org; nothing is hosted on this site.</p></footer>'
+    )
+    return f"""<!doctype html>
+<html lang="en" data-root="{root}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{esc(page_title)}</title>
+<meta name="description" content="{esc(desc)}">
+<link rel="canonical" href="{esc(canonical)}">
+<meta property="og:site_name" content="{esc(SITE_TITLE)}">
+<meta property="og:type" content="{"website" if home or not path else "article"}">
+<meta property="og:title" content="{esc(page_title)}">
+<meta property="og:description" content="{esc(desc)}">
+<meta property="og:url" content="{esc(canonical)}">
+<meta property="og:image" content="{esc(og_image)}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{esc(page_title)}">
+<meta name="twitter:description" content="{esc(desc)}">
+<meta name="twitter:image" content="{esc(og_image)}">
+<link rel="icon" href="{FAVICON}">
+<link rel="apple-touch-icon" href="{root}assets/icons/apple-touch-icon.png">
+<link rel="manifest" href="{root}manifest.webmanifest">
+{ld}
+<link rel="stylesheet" href="{root}assets/style.css">
+<script>document.documentElement.classList.add("js")</script>
+<script>try{{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}}catch(e){{}}</script>
+<script defer src="{root}assets/tracks.js"></script>
+<script defer src="{root}assets/site.js"></script>
+</head>
+<body>
+{SPRITE}
+<div class="app">
+  <aside class="side" aria-label="Library">
+    <nav class="panel nav">
+      <a class="brand" href="{home_href}"><span class="logo" aria-hidden="true">♪</span> {esc(ARTIST)}</a>
+      <a class="navlink" href="{home_href}" data-nav="home">{ic("home")}<span>Home</span></a>
+      <button class="navlink" type="button" data-focus-search>{ic("search")}<span>Search</span></button>
+      <a class="navlink" href="{root}about/" data-nav="about">{ic("info")}<span>About &amp; stats</span></a>
+    </nav>
+    <section class="panel lib">
+      <h2 class="libhead">Discography</h2>
+      <div class="liblist">{lib}</div>
+    </section>
+  </aside>
+  <div class="main panel">
+    <header class="top">
+      <a class="brand brand-m" href="{home_href}"><span class="logo" aria-hidden="true">♪</span></a>
+      <form class="gsearch" role="search" onsubmit="return false">
+        {ic("search")}
+        <input id="q" type="search" placeholder="Search titles or lyrics…" aria-label="Search titles or lyrics" autocomplete="off" spellcheck="false">
+      </form>
+      <button class="optbtn" id="opt-lyrics" type="button" aria-pressed="false" title="Open the lyrics view whenever a song starts playing">{ic("lyrics")}<span>Lyrics on play</span></button>
+      <button class="optbtn" id="opt-help" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">{ic("help")}<span>Shortcuts</span></button>
+      <div class="themepick" id="themepick">
+        <button class="themebtn" id="themebtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Theme" title="Theme — hover to preview">
+          {ic("palette")}<span class="tlabel">Theme</span>{ic("chevron", "ic chev")}
+        </button>
+        <div class="thememenu" id="thememenu" role="listbox" aria-label="Theme">{theme_menu()}</div>
+      </div>
+      <a class="gh" href="{REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub {ic("external")}</a>
+    </header>
+    <div id="scroll">
+      <main id="view">
+{body}
+{legal}
+      </main>
+    </div>
+  </div>
+  <footer class="np" id="np" aria-label="Player">
+    <div class="np-track">
+      <span class="np-cover ph" id="np-cover" aria-hidden="true">♪</span>
+      <span class="np-text">
+        <a id="np-title" class="np-title" href="{home_href}">Pick a song to start</a>
+        <a id="np-album" class="np-album" href="{home_href}"></a>
+      </span>
+    </div>
+    <div class="np-center">
+      <div class="np-ctrls">
+        <button class="ibtn" id="np-shuffle" type="button" aria-label="Shuffle" aria-pressed="false" title="Shuffle">{ic("shuffle")}</button>
+        <button class="ibtn" id="np-prev" type="button" aria-label="Previous" title="Previous">{ic("prev")}</button>
+        <button class="playbtn" id="np-play" type="button" aria-label="Play" title="Play (Space)">{ic("play", "ic i-play")}{ic("pause", "ic i-pause")}</button>
+        <button class="ibtn" id="np-next" type="button" aria-label="Next" title="Next">{ic("next")}</button>
+        <button class="ibtn" id="np-repeat" type="button" aria-label="Repeat" aria-pressed="false" title="Repeat">{ic("repeat")}</button>
+      </div>
+      <div class="np-seek">
+        <span class="time" id="np-cur">0:00</span>
+        <input class="range" id="np-range" type="range" min="0" max="100" step="0.1" value="0" aria-label="Position">
+        <span class="time" id="np-dur">0:00</span>
+      </div>
+    </div>
+    <div class="np-right">
+      <a class="ibtn" id="np-lyrics" href="{home_href}" aria-label="Lyrics" title="Lyrics" hidden>{ic("lyrics")}</a>
+      <button class="ibtn" id="np-queue" type="button" aria-label="Queue" aria-pressed="false" title="Queue (Q)">{ic("queue")}</button>
+      <button class="ibtn" id="np-sleep" type="button" aria-label="Sleep timer" aria-pressed="false" title="Sleep timer">{ic("moon")}<span id="np-sleep-left" class="sleepleft" hidden></span></button>
+      <span class="vol">{ic("volume")}<input class="range" id="np-vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume"></span>
+    </div>
+  </footer>
+</div>
+<aside id="queue" class="qpanel" aria-label="Queue" hidden>
+  <header class="qhead"><h2>Queue</h2><button class="ibtn" type="button" id="queue-close" aria-label="Close queue">{ic("close")}</button></header>
+  <div id="queue-body" class="qbody"></div>
+</aside>
+<div id="sleepmenu" class="menu" role="menu" aria-label="Sleep timer" hidden>
+  <p class="menuhead">Stop playing in…</p>
+  <button type="button" role="menuitem" data-sleep="15">15 minutes</button>
+  <button type="button" role="menuitem" data-sleep="30">30 minutes</button>
+  <button type="button" role="menuitem" data-sleep="45">45 minutes</button>
+  <button type="button" role="menuitem" data-sleep="60">1 hour</button>
+  <button type="button" role="menuitem" data-sleep="end">End of this song</button>
+  <button type="button" role="menuitem" data-sleep="off" class="off">Turn off</button>
+</div>
+<div id="help" class="modal" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+  <div class="modalbox">
+    <header class="qhead"><h2 id="help-title">Keyboard shortcuts</h2><button class="ibtn" type="button" id="help-close" aria-label="Close">{ic("close")}</button></header>
+    {SHORTCUTS_HTML}
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
+"""
+
+
+def render_home(albums: list[Album]) -> str:
+    total = sum(len(a.songs) for a in albums)
+    years = [a.year for a in albums if a.year]
+    span = f" · {min(years)}–{max(years)}" if years else ""
+
+    cards = "".join(
+        f'<div class="card" data-year="{a.year or 0}" data-title="{esc(a.title)}" data-songs="{len(a.songs)}" data-i="{a.index}">'
+        f'<a class="card-link" href="{a.slug}/">{cover_img(a.cover_url, "card-cover")}'
+        f'<span class="ctitle">{esc(a.title)}</span>'
+        f'<span class="csub">{a.year or ""} · {plural(len(a.songs), "song")}</span></a>'
+        f'<button class="cardplay" type="button" data-play-album="{a.index}" aria-label="Play {esc(a.title)}">{ic("play")}</button></div>'
+        for a in albums
+    )
+
+    body = f"""
+<div class="bleed hero">
+  <p class="kind">Complete discography</p>
+  <h1 class="big">{esc(ARTIST)}</h1>
+  <p class="ameta">{plural(len(albums), "album")} · {plural(total, "song")}{span}</p>
+  <div class="actions">
+    <button class="btn" type="button" data-shuffle-all>{ic("shuffle")} Shuffle all</button>
+    <button class="btn ghost" type="button" data-play-all>{ic("play")} Play in order</button>
+    <a class="btn ghost" href="{ALL_ZIP}" download="{ALL_ZIP}">{ic("download")} Download all lyrics</a>
+  </div>
+  <p class="tip">Search tip: type <kbd>gh</kbd> for ɣ, <kbd>3</kbd> for ɛ, and skip the dots under letters. Press <kbd>/</kbd> to jump to search.</p>
+</div>
+<div class="sortbar">
+  <h2 class="shelf">Albums</h2>
+  <label class="sort">Sort by
+    <select id="sort" aria-label="Sort albums">
+      <option value="year-asc">Year · oldest first</option>
+      <option value="year-desc">Year · newest first</option>
+      <option value="title">Title · A–Z</option>
+      <option value="songs">Most songs</option>
+    </select>
+  </label>
+</div>
+<div class="cards" id="cards">{cards}</div>
+"""
+    return layout(
+        title=SITE_TITLE,
+        body=body,
+        root="",
+        home=True,
+        path="",
+        description=f"Full discography of {ARTIST}: {total} songs, plain and time-synced lyrics, streaming player.",
+        jsonld={
+            "@context": "https://schema.org",
+            "@graph": [
+                {
+                    "@type": "WebSite",
+                    "name": SITE_TITLE,
+                    "url": SITE_URL,
+                    "inLanguage": ["kab", "en"],
+                    "potentialAction": {
+                        "@type": "SearchAction",
+                        "target": {"@type": "EntryPoint", "urlTemplate": SITE_URL + "?q={search_term_string}"},
+                        "query-input": "required name=search_term_string",
+                    },
+                },
+                {
+                    "@type": "MusicGroup",
+                    "name": ARTIST,
+                    "url": SITE_URL,
+                    "album": [{"@type": "MusicAlbum", "name": a.title, "url": f"{SITE_URL}{a.slug}/"} for a in albums],
+                },
+            ],
+        },
+    )
+
+
+def render_about(albums: list[Album], tracks: list[Song]) -> str:
+    n_songs = len(tracks)
+    n_synced = sum(bool(t.lrc_lines) for t in tracks)
+    n_audio = sum(bool(t.audio_url) for t in tracks)
+    n_lines = sum(1 for t in tracks for ln in t.plain.splitlines() if ln.strip())
+    n_words = sum(len(t.plain.split()) for t in tracks)
+    years = sorted({a.year for a in albums if a.year})
+    per_year = {y: sum(len(a.songs) for a in albums if a.year == y) for y in years}
+    most = max(per_year.values(), default=1) or 1
+    span = f"{years[0]}–{years[-1]}" if years else "—"
+
+    def stat(value: str, label: str) -> str:
+        return f'<div class="stat"><strong>{value}</strong><span>{esc(label)}</span></div>'
+
+    stats = "".join(
+        [
+            stat(str(len(albums)), "albums"),
+            stat(str(n_songs), "songs"),
+            stat(span, "years covered"),
+            stat(f"{n_synced}", "with synced lyrics"),
+            stat(f"{n_audio}", "playable audio"),
+            stat(f"{n_lines:,}", "lines of lyrics"),
+            stat(f"{n_words:,}", "words"),
+        ]
+    )
+    bars = "".join(
+        f'<li><span class="by">{y}</span><span class="bar" style="--w:{per_year[y] / most * 100:.1f}%"></span><span class="bn">{per_year[y]}</span></li>'
+        for y in years
+    )
+    body = f"""
+<div class="bleed hero">
+  <p class="kind">About</p>
+  <h1 class="big">About this project</h1>
+  <p class="ameta">An open collection of the lyrics of {esc(ARTIST)}, with a player that follows along.</p>
+</div>
+<section class="prose">
+  <div class="stats">{stats}</div>
+  <h2>Songs per year</h2>
+  <ul class="bars" aria-label="Songs per year">{bars}</ul>
+  <h2>How it works</h2>
+  <p>Every song has plain lyrics (<code>.txt</code>) and, where available, time-synced lyrics (<code>.lrc</code>). Audio streams from the Internet Archive; nothing is hosted here. You can search titles and lyrics (try <kbd>gh</kbd> for ɣ and <kbd>3</kbd> for ɛ), download any song, album, or the whole collection, and install the site as an app on your phone or computer. Pages you have opened keep working offline; audio needs a connection.</p>
+  <h2>Fix a lyric or a timing</h2>
+  <p>Spotted a typo, a wrong spelling, or lyrics that are early or late? Open an <a href="{REPO_URL}/issues" target="_blank" rel="noopener noreferrer">issue</a> with the song name and the fix, or send a pull request that edits the file directly. Lyrics live in <code>plain lyrics/&lt;year&gt; - &lt;album&gt;/&lt;song&gt;.txt</code> and timings in <code>synced lyrics/…/&lt;song&gt;.lrc</code>. The site rebuilds automatically after each change.</p>
+  <h2>Keyboard shortcuts</h2>
+  {SHORTCUTS_HTML}
+  <h2>Rights</h2>
+  <p>Lyrics © {esc(ARTIST)} and his rights holders. They are preserved here for cultural and educational purposes. If you are a rights holder and want something removed, <a href="{REPO_URL}/issues" target="_blank" rel="noopener noreferrer">open an issue</a> and it will be taken down.</p>
+</section>
+"""
+    return layout(
+        title="About & stats",
+        body=body,
+        root="../",
+        path="about/",
+        description=f"About the {ARTIST} lyrics project: {len(albums)} albums, {n_songs} songs, how to search, install, and send corrections.",
+    )
+
+
+def volume_label(vol: str) -> str:
+    """'Vol2 - Lmeḥna' -> 'Vol. 2 · Lmeḥna'"""
+    m = re.match(r"^Vol\.?\s*(\d+)\s*-\s*(.+)$", vol)
+    return f"Vol. {m.group(1)} · {m.group(2).strip()}" if m else vol
+
+
+def render_album(album: Album) -> str:
+    rows, current, n = [], None, 0
+    for s in album.songs:
+        if s.volume != current:
+            current = s.volume
+            if s.volume:
+                rows.append(f'<h2 class="volhead">{esc(volume_label(s.volume))}</h2>')
+        n += 1
+        lyr_ext = "lrc" if s.lrc_path else "txt"
+        rows.append(
+            f'<div class="trow" data-i="{s.gi}" role="button" tabindex="0" aria-label="Play {esc(s.title)}">'
+            f'<span class="tn"><span class="num">{n}</span>{ic("play", "ic tplay")}'
+            f'<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></span>'
+            f'<span class="ttitle">{esc(s.title)}</span>'
+            f'<span class="tq"><button type="button" class="tqb" data-queue-next="{s.gi}" aria-label="Play {esc(s.title)} next" title="Play next">{ic("queue")}</button>'
+            f'<button type="button" class="tqb" data-queue-add="{s.gi}" aria-label="Add {esc(s.title)} to queue" title="Add to queue">{ic("plus")}</button>'
+            f'<a class="tqb tdl" href="{s.slug}/lyrics.{lyr_ext}" download="{esc(s.slug)}.{lyr_ext}" aria-label="Download lyrics for {esc(s.title)}" title="Download lyrics (.{lyr_ext})">{ic("download")}</a></span>'
+            f'<a class="tlyr" href="{s.slug}/" aria-label="Lyrics for {esc(s.title)}" title="Lyrics">{ic("lyrics")}</a></div>'
+        )
+    year = f"{album.year} · " if album.year else ""
+    body = f"""
+<div class="bleed ahead">
+  {cover_link(album.cover_url, "bigcover", album.title, f'data-play-album="{album.index}"')}
+  <div class="ahead-text">
+    <p class="kind">Album</p>
+    <h1 class="big">{esc(album.title)}</h1>
+    <p class="ameta"><strong>{esc(ARTIST)}</strong> · {year}{plural(len(album.songs), "song")}</p>
+  </div>
+</div>
+<div class="actions bar">
+  <button class="playbig" type="button" data-play-album="{album.index}" aria-label="Play album">{ic("play")}</button>
+  <button class="ibtn big" type="button" data-shuffle-album="{album.index}" aria-label="Shuffle album" title="Shuffle">{ic("shuffle")}</button>
+  <span class="grow"></span>
+  <a class="dlbtn" href="lyrics.zip" download="{album.slug}-lyrics.zip" title="All lyrics of this album: .txt and .lrc">{ic("download")} Download lyrics</a>
+  {f'<a class="dlbtn" href="{esc(album.archive_url)}" target="_blank" rel="noopener noreferrer" title="Open this album on the Internet Archive">{ic("external")} Internet Archive</a>' if album.archive_url else ""}
+</div>
+<div class="tracks">{''.join(rows)}</div>
+"""
+    return layout(
+        title=f"{album.title} ({album.year})" if album.year else album.title,
+        body=body,
+        root="../",
+        path=f"{album.slug}/",
+        image=album.cover_url or "",
+        description=f"{album.title}"
+        + (f" ({album.year})" if album.year else "")
+        + f": lyrics of all {len(album.songs)} songs by {ARTIST}, with synced lyrics and streaming.",
+        jsonld={
+            "@context": "https://schema.org",
+            "@type": "MusicAlbum",
+            "name": album.title,
+            "url": f"{SITE_URL}{album.slug}/",
+            "byArtist": {"@type": "MusicGroup", "name": ARTIST},
+            **({"datePublished": str(album.year)} if album.year else {}),
+            **({"image": album.cover_url} if album.cover_url else {}),
+            "numTracks": len(album.songs),
+            "track": [{"@type": "MusicRecording", "name": x.title, "url": f"{SITE_URL}{x.url}"} for x in album.songs],
+        },
+    )
+
+
+def plain_html(text: str) -> str:
+    stanzas = [s for s in re.split(r"\n\s*\n", text.strip()) if s.strip()]
+    return "".join(
+        "<p>" + "<br>".join(esc(line.strip()) for line in stanza.split("\n")) + "</p>" for stanza in stanzas
+    )
+
+
+def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str | None) -> str:
+    album = song.album
+    assert album is not None
+    has_sync = bool(song.lrc_lines)
+
+    meta = [f'<a href="../">{esc(album.title)}</a>']
+    if song.volume:
+        meta.append(esc(volume_label(song.volume)))
+    if album.year:
+        meta.append(str(album.year))
+    artist = song.lrc_tags.get("ar", "")
+    if artist and artist != ARTIST and artist != "Lounès Matoub":
+        meta.append(esc(artist))
+
+    downloads = [f'<a class="dlbtn" href="lyrics.txt" download="{esc(song.slug)}.txt" title="Plain lyrics">{ic("download")} .txt</a>']
+    if has_sync:
+        downloads.append(
+            f'<a class="dlbtn" href="lyrics.lrc" download="{esc(song.slug)}.lrc" title="Time-synced lyrics (for players that show synced lyrics)">{ic("download")} .lrc</a>'
+        )
+    if album.archive_url:
+        downloads.append(
+            f'<a class="dlbtn" href="{esc(album.archive_url)}" target="_blank" rel="noopener noreferrer" title="Open this album on the Internet Archive">{ic("external")} Internet Archive</a>'
+        )
+    if listen_url:
+        downloads.append(f'<a class="dlbtn" href="{esc(listen_url)}" rel="noopener noreferrer" target="_blank">{ic("external")} Listen</a>')
+
+    plain_block = f'<div id="lyrics-plain" class="lyrics plain" lang="kab"{" hidden" if has_sync else ""}>{plain_html(song.plain)}</div>'
+    if has_sync:
+        lines = "".join(
+            f'<p class="line{"" if text else " gap"}" data-t="{t:.2f}">{esc(text)}</p>' for t, text in song.lrc_lines
+        )
+        synced_block = f'<div id="lyrics-synced" class="lyrics synced" lang="kab">{lines}</div>'
+        tabs = """
+<div class="tabs" role="tablist" aria-label="Lyrics view">
+  <button type="button" role="tab" aria-selected="true" data-view="synced">Synced</button>
+  <button type="button" role="tab" aria-selected="false" data-view="plain">Plain</button>
+</div>"""
+        tools = f"""
+<div class="tools" id="tools">
+  <span class="offset" title="Nudge the lyrics if they feel early or late">Sync
+    <button type="button" id="offm" aria-label="Show lyrics later">−</button>
+    <output id="offv">0.00s</output>
+    <button type="button" id="offp" aria-label="Show lyrics earlier">+</button>
+  </span>
+  <label class="check"><input type="checkbox" id="autoscroll" checked> Auto-scroll</label>
+  <span class="offset" title="Lyrics text size">Text
+    <button type="button" id="sizem" aria-label="Smaller text">A−</button>
+    <button type="button" id="sizep" aria-label="Larger text">A+</button>
+  </span>
+  <button type="button" class="toolbtn" id="lyrics-full" title="Fullscreen lyrics (F)">{ic("expand")} Fullscreen</button>
+  <label class="filebtn">Use my own audio file<input id="audiofile" type="file" accept="audio/*"></label>
+</div>"""
+    else:
+        synced_block = tabs = tools = ""
+
+    pager = (
+        '<nav class="pager" aria-label="Songs in this album">'
+        + (f'<a class="prev" href="../{prev.slug}/">← {esc(prev.title)}</a>' if prev else "<span></span>")
+        + (f'<a class="next" href="../{nxt.slug}/">{esc(nxt.title)} →</a>' if nxt else "<span></span>")
+        + "</nav>"
+    )
+    first_line = next((ln.strip() for ln in song.plain.split("\n") if ln.strip()), "")
+    if len(first_line) > 90:
+        first_line = first_line[:87].rstrip() + "…"
+    credit = song.lrc_tags.get("by")
+    credit_html = f'<p class="credit">Timings by {esc(credit)}.</p>' if has_sync and credit else ""
+
+    body = f"""
+<article id="song" data-i="{song.gi}">
+{f'<button type="button" class="lyrics-exit" id="lyrics-exit" aria-label="Exit fullscreen lyrics" title="Exit fullscreen (Esc)">{ic("close")}</button>' if has_sync else ""}
+<div class="bleed shead">
+  {cover_link(album.cover_url, "midcover", album.title, f'data-play-track="{song.gi}"')}
+  <div class="ahead-text">
+    <p class="kind">Song</p>
+    <h1 class="big">{esc(song.title)}</h1>
+    <p class="ameta">{" · ".join(meta)}</p>
+  </div>
+</div>
+<div class="actions bar">
+  <button class="playbig" type="button" id="song-play" aria-label="Play">{ic("play", "ic i-play")}{ic("pause", "ic i-pause")}</button>
+  {tabs}
+  <span class="grow"></span>
+  <button type="button" class="dlbtn" id="song-share" title="Copy a link to this song (at the current moment if it is playing)">{ic("share")} Share</button>
+  <span class="dls">{"".join(downloads)}</span>
+</div>
+{tools}
+{synced_block}
+{plain_block}
+{credit_html}
+{pager}
+</article>
+"""
+    return layout(
+        title=f"{song.title} · {album.title}",
+        body=body,
+        root="../../",
+        path=song.url,
+        image=album.cover_url or "",
+        description=f"Lyrics of “{song.title}” by {ARTIST}, from the album {album.title}"
+        + (f" ({album.year})" if album.year else "")
+        + (f". Starts: {first_line}" if first_line else "."),
+        jsonld={
+            "@context": "https://schema.org",
+            "@type": "MusicRecording",
+            "name": song.title,
+            "url": f"{SITE_URL}{song.url}",
+            "byArtist": {"@type": "MusicGroup", "name": ARTIST},
+            "inAlbum": {"@type": "MusicAlbum", "name": album.title, "url": f"{SITE_URL}{album.slug}/"},
+            "inLanguage": "kab",
+            **({"image": album.cover_url} if album.cover_url else {}),
+        },
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Build
+# --------------------------------------------------------------------------- #
+
+
+def load_links(warnings: list[str]) -> dict[str, str]:
+    if not LINKS_FILE.is_file():
+        return {}
+    try:
+        data = json.loads(LINKS_FILE.read_text(encoding="utf-8"))
+        return {nfc(k): v for k, v in data.items() if isinstance(v, str) and v.startswith(("http://", "https://"))}
+    except (json.JSONDecodeError, AttributeError) as exc:
+        warnings.append(f"links.json ignored: {exc}")
+        return {}
+
+
+def load_audio(warnings: list[str]) -> dict:
+    """Merge audio.json and audio-manual.json -> {"songs": {...}, "covers": {...}}."""
+    merged: dict = {"songs": {}, "covers": {}, "tracks": {}}
+    for path in AUDIO_FILES + (TRACK_ORDER_FILE,):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            warnings.append(f"{path.name} ignored: {exc}")
+            continue
+        if path == TRACK_ORDER_FILE:
+            data = {"tracks": data}
+        for kind in ("songs", "covers"):
+            for key, url in (data.get(kind) or {}).items():
+                if isinstance(url, str) and url.startswith("https://"):
+                    merged[kind][nfc(key)] = url
+        for key, n in (data.get("tracks") or {}).items():
+            if isinstance(n, int) and not isinstance(n, bool):
+                merged["tracks"][order_key(*nfc(key).split("/"))] = n
+    return merged
+
+
+def build_zips(albums: list[Album]) -> None:
+    """One zip with every lyric, plus one per album. Inside: <album>/[<volume>/]<song>.txt and .lrc side by side."""
+
+    def add(z: zipfile.ZipFile, album: Album, prefix: str) -> None:
+        for song in album.songs:
+            base = f"{prefix}{song.volume + '/' if song.volume else ''}{song.title}"
+            z.write(song.plain_path, base + ".txt")
+            if song.lrc_path:
+                z.write(song.lrc_path, base + ".lrc")
+
+    with zipfile.ZipFile(OUT_DIR / ALL_ZIP, "w", zipfile.ZIP_DEFLATED) as z:
+        for album in albums:
+            add(z, album, f"{album.dirname}/")
+    for album in albums:
+        with zipfile.ZipFile(OUT_DIR / album.slug / "lyrics.zip", "w", zipfile.ZIP_DEFLATED) as z:
+            add(z, album, f"{album.dirname}/")
+
+
+def write_discovery_files(albums: list[Album], tracks: list[Song]) -> None:
+    """robots.txt, sitemap.xml, the web app manifest, and the offline service worker."""
+    today = datetime.date.today().isoformat()
+    urls = [""] + ["about/"] + [f"{a.slug}/" for a in albums] + [s.url for s in tracks]
+    write(
+        OUT_DIR / "sitemap.xml",
+        '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "".join(f"  <url><loc>{esc(SITE_URL + u)}</loc><lastmod>{today}</lastmod></url>\n" for u in urls)
+        + "</urlset>\n",
+    )
+    write(OUT_DIR / "robots.txt", f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}sitemap.xml\n")
+    write(
+        OUT_DIR / "manifest.webmanifest",
+        json.dumps(
+            {
+                "name": SITE_TITLE,
+                "short_name": "Matoub",
+                "description": f"Lyrics and player for the songs of {ARTIST}.",
+                "start_url": "./",
+                "scope": "./",
+                "display": "standalone",
+                "background_color": "#000000",
+                "theme_color": "#000000",
+                "lang": "en",
+                "icons": [
+                    {"src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                    {"src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+                    {"src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+                ],
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+    )
+
+    # The cache name changes whenever any page or asset changes, so installed copies update themselves.
+    h = hashlib.sha1()
+    for f in sorted(OUT_DIR.rglob("*")):
+        if f.is_file() and f.suffix.lower() in (".html", ".js", ".css", ".png", ".webmanifest"):
+            h.update(f.relative_to(OUT_DIR).as_posix().encode())
+            h.update(f.read_bytes())
+    write(
+        OUT_DIR / "sw.js",
+        SW_TEMPLATE.replace("__CACHE__", "ml-" + h.hexdigest()[:10]),
+    )
+
+
+SW_TEMPLATE = """// Offline support: pages and assets you have opened keep working without a connection.
+// Audio, covers and downloads are never touched. Generated by build.py.
+const CACHE = "__CACHE__";
+const SHELL = ["./", "about/", "assets/style.css", "assets/site.js", "assets/tracks.js", "assets/icons/icon-192.png"];
+
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener("activate", (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("ml-") && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("fetch", (e) => {
+  const req = e.request;
+  if (req.method !== "GET" || req.headers.has("range")) return;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin || /\\.(zip|mp3)$/i.test(url.pathname)) return;
+  const isPage = req.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith(".html");
+  if (isPage) {
+    // pages: network first so edits show up, cache when offline
+    e.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+          return res;
+        })
+        .catch(() => caches.match(req).then((hit) => hit || caches.match("./")))
+    );
+    return;
+  }
+  // assets: serve the cached copy at once, refresh it in the background
+  e.respondWith(
+    caches.match(req).then((hit) => {
+      const net = fetch(req)
+        .then((res) => {
+          if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+          return res;
+        })
+        .catch(() => hit);
+      return hit || net;
+    })
+  );
+});
+"""
+
+
+def write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def build() -> int:
+    warnings: list[str] = []
+    audio = load_audio(warnings)
+    albums = collect(warnings, audio)
+    links = load_links(warnings)
+
+    # global numbering: the player queue and search index refer to songs by this number
+    tracks: list[Song] = []
+    for ai, album in enumerate(albums):
+        album.index = ai
+        for song in album.songs:
+            song.gi = len(tracks)
+            tracks.append(song)
+    LIBRARY[:] = albums
+
+    if OUT_DIR.exists():
+        shutil.rmtree(OUT_DIR)
+    OUT_DIR.mkdir()
+
+    # static assets
+    icons = WEB_DIR / "icons"
+    if icons.is_dir():
+        shutil.copytree(icons, OUT_DIR / "assets" / "icons")
+    for name in ("style.css", "site.js"):
+        src = WEB_DIR / name
+        if not src.is_file():
+            sys.exit(f"Missing web/{name}")
+        (OUT_DIR / "assets").mkdir(exist_ok=True)
+        shutil.copyfile(src, OUT_DIR / "assets" / name)
+    (OUT_DIR / ".nojekyll").write_text("", encoding="utf-8")
+
+    write(OUT_DIR / "index.html", render_home(albums))
+    write(OUT_DIR / "about" / "index.html", render_about(albums, tracks))
+    lib = {
+        "albums": [
+            {"t": a.title, "y": a.year or 0, "p": f"{a.slug}/", "c": a.cover_url or "", "f": a.songs[0].gi if a.songs else -1, "n": len(a.songs)}
+            for a in albums
+        ],
+        "tracks": [
+            {"t": s.title, "a": s.album.index, "p": s.url, "s": s.audio_url or "", "d": round(s.duration), "v": volume_label(s.volume) if s.volume else ""}
+            for s in tracks
+        ],
+    }
+    write(OUT_DIR / "assets" / "tracks.js", "window.LIB=" + json.dumps(lib, ensure_ascii=False, separators=(",", ":")) + ";")
+
+    index = []
+    n_songs = n_synced = n_audio = 0
+    for album in albums:
+        write(OUT_DIR / album.slug / "index.html", render_album(album))
+        for i, song in enumerate(album.songs):
+            prev = album.songs[i - 1] if i > 0 else None
+            nxt = album.songs[i + 1] if i + 1 < len(album.songs) else None
+            listen = links.get(song.key)
+            song_dir = OUT_DIR / album.slug / song.slug
+            write(song_dir / "index.html", render_song(song, prev, nxt, listen))
+            shutil.copyfile(song.plain_path, song_dir / "lyrics.txt")
+            if song.lrc_path:
+                shutil.copyfile(song.lrc_path, song_dir / "lyrics.lrc")
+                n_synced += 1
+            n_songs += 1
+            n_audio += bool(song.audio_url)
+            index.append(
+                {
+                    "t": song.title,
+                    "a": album.title,
+                    "y": album.year or 0,
+                    "u": song.url,
+                    "i": song.gi,
+                    "l": [ln.strip() for ln in song.plain.split("\n") if ln.strip()],
+                }
+            )
+
+    build_zips(albums)
+
+    write(
+        OUT_DIR / "assets" / "search-data.js",
+        "window.SEARCH_INDEX=" + json.dumps(index, ensure_ascii=False, separators=(",", ":")) + ";",
+    )
+
+    write_discovery_files(albums, tracks)
+
+    size_kb = sum(f.stat().st_size for f in OUT_DIR.rglob("*") if f.is_file()) / 1024
+    print(f"Built {plural(len(albums), 'album')}, {plural(n_songs, 'song')} ({n_synced} synced, {n_audio} with audio) → {OUT_DIR.name}/ ({size_kb:,.0f} KB)")
+    for w in warnings:
+        print(f"  warning: {w}")
+    return 0
+
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):  # noqa: D401 - keep the terminal clean
+        pass
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+
+def serve(port: int, open_browser: bool) -> None:
+    handler = functools.partial(QuietHandler, directory=str(OUT_DIR))
+    with http.server.ThreadingHTTPServer(("127.0.0.1", port), handler) as httpd:
+        url = f"http://localhost:{port}/"
+        print(f"Serving {OUT_DIR.name}/ at {url}  (Ctrl+C to stop; re-run build.py after edits)")
+        if open_browser:
+            webbrowser.open(url)
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print("\nStopped.")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Build the matoub-lyrics static site.")
+    parser.add_argument("--serve", action="store_true", help="serve the built site locally")
+    parser.add_argument("--port", type=int, default=8000, help="port for --serve (default 8000)")
+    parser.add_argument("--open", action="store_true", help="open the browser with --serve")
+    args = parser.parse_args()
+
+    build()
+    if args.serve:
+        serve(args.port, args.open)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
