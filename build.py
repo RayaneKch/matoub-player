@@ -1,21 +1,4 @@
 #!/usr/bin/env python3
-"""
-Static site generator for matoub-player.
-
-    python3 build.py                  build the site into ./site
-    python3 build.py --serve          build, then serve on http://localhost:8000
-    python3 build.py --serve --open   same, and open your browser
-
-Reads   plain lyrics/<year> - <album>/<song>.txt
-        synced lyrics/<year> - <album>/<song>.lrc      (optional per song)
-        audio.json                                      (optional; stream URLs + covers)
-        audio-manual.json                               (optional; hand-written overrides, same format)
-        links.json                                      (optional, extra "Listen" links)
-Writes  site/   (pure static files, no dependencies, relative links only)
-
-Only needs the Python standard library (3.9+).
-"""
-
 from __future__ import annotations
 
 import argparse
