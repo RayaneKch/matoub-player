@@ -1,4 +1,21 @@
 #!/usr/bin/env python3
+"""
+Static site generator for matoub-player.
+
+    python3 build.py                  build the site into ./site
+    python3 build.py --serve          build, then serve on http://localhost:8000
+    python3 build.py --serve --open   same, and open your browser
+
+Reads   plain lyrics/<year> - <album>/<song>.txt
+        synced lyrics/<year> - <album>/<song>.lrc      (optional per song)
+        audio.json                                      (optional; stream URLs + covers)
+        audio-manual.json                               (optional; hand-written overrides, same format)
+        links.json                                      (optional, extra "Listen" links)
+Writes  site/   (pure static files, no dependencies, relative links only)
+
+Only needs the Python standard library (3.9+).
+"""
+
 from __future__ import annotations
 
 import argparse
@@ -22,10 +39,10 @@ from urllib.parse import quote
 # Config
 # --------------------------------------------------------------------------- #
 
-SITE_TITLE = "Matoub Lounès · Player"
+SITE_TITLE = "Matoub Lounès · Lyrics"
 ARTIST = "Matoub Lounès"
 REPO_URL = "https://github.com/RayaneKch/matoub-player"
-SITE_URL = "https://rayanekch.github.io/matoub-player/"
+SITE_URL = "https://rayanekch.github.io/matoub-player/"  # public address; used for canonical links, sitemap, share previews
 
 ROOT = Path(__file__).resolve().parent
 PLAIN_DIR = ROOT / "plain lyrics"
@@ -270,6 +287,10 @@ _ICONS = {
     "search": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></g>',
     "download": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16"/></g>',
     "external": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4 10 14M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></g>',
+    "compress": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></g>',
+    "more": '<g fill="currentColor"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></g>',
+    "grip": '<g fill="currentColor"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></g>',
+    "disc": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></g>',
     "queue": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h13M3 12h13M3 18h7M16 15l5 3-5 3z"/></g>',
     "moon": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></g>',
     "expand": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></g>',
@@ -358,6 +379,7 @@ SHORTCUTS = [
     ("F", "Fullscreen lyrics (on a song page)"),
     ("/", "Search"),
     ("?", "This list"),
+    ("T", "Toggle TV mode (big text, remote-friendly)"),
     ("Esc", "Close panels / leave fullscreen"),
 ]
 SHORTCUTS_HTML = "<dl class=\"keys\">" + "".join(f"<dt>{''.join(f'<kbd>{esc(k)}</kbd>' for k in key.split(' ') if k != '·')}</dt><dd>{esc(what)}</dd>" for key, what in SHORTCUTS) + "</dl>"
@@ -394,11 +416,6 @@ def layout(
         f'<span class="libsub">{a.year or ""} · {plural(len(a.songs), "song")}</span></span></a>'
         for a in LIBRARY
     )
-    legal = (
-        f'<footer class="legal"><p>Lyrics © {esc(ARTIST)} and his rights holders. Preserved here for cultural '
-        f'and educational purposes. Rights holder and want something removed? '
-        f'<a href="{REPO_URL}/issues">Open an issue</a>. Audio streams from archive.org; nothing is hosted on this site.</p></footer>'
-    )
     return f"""<!doctype html>
 <html lang="en" data-root="{root}">
 <head>
@@ -422,6 +439,7 @@ def layout(
 <link rel="apple-touch-icon" href="{root}assets/icons/apple-touch-icon.png">
 <link rel="manifest" href="{root}manifest.webmanifest">
 {ld}
+<script>(function(){{try{{var d=document.documentElement,q=new URLSearchParams(location.search).get("tv"),k="ml-tv";if(q==="1"||q==="0")localStorage.setItem(k,q);var v=localStorage.getItem(k);if(v===null)v=/(SMART-?TV|Tizen|Web0S|webOS|NetCast|HbbTV|AFT[A-Z]|BRAVIA|AndroidTV|Android TV|GoogleTV|CrKey|Roku|VIDAA|PhilipsTV|Viera)/i.test(navigator.userAgent)?"1":"0";if(v==="1")d.classList.add("tv")}}catch(e){{}}}})()</script>
 <link rel="stylesheet" href="{root}assets/style.css">
 <script>document.documentElement.classList.add("js")</script>
 <script>try{{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}}catch(e){{}}</script>
@@ -450,20 +468,21 @@ def layout(
         {ic("search")}
         <input id="q" type="search" placeholder="Search titles or lyrics…" aria-label="Search titles or lyrics" autocomplete="off" spellcheck="false">
       </form>
-      <button class="optbtn" id="opt-lyrics" type="button" aria-pressed="false" title="Open the lyrics view whenever a song starts playing">{ic("lyrics")}<span>Lyrics on play</span></button>
-      <button class="optbtn" id="opt-help" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">{ic("help")}<span>Shortcuts</span></button>
-      <div class="themepick" id="themepick">
-        <button class="themebtn" id="themebtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Theme" title="Theme — hover to preview">
-          {ic("palette")}<span class="tlabel">Theme</span>{ic("chevron", "ic chev")}
-        </button>
-        <div class="thememenu" id="thememenu" role="listbox" aria-label="Theme">{theme_menu()}</div>
+      <div class="topopts">
+        <div class="themepick" id="themepick">
+          <button class="themebtn" id="themebtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Theme" title="Theme — hover to preview">
+            {ic("palette")}<span class="tlabel">Theme</span>{ic("chevron", "ic chev")}
+          </button>
+          <div class="thememenu" id="thememenu" role="listbox" aria-label="Theme">{theme_menu()}</div>
+        </div>
+        <button class="optbtn" id="opt-lyrics" type="button" aria-pressed="false" title="Open the lyrics view whenever a song starts playing">{ic("lyrics")}<span>Lyrics on play</span></button>
+        <button class="optbtn" id="opt-help" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">{ic("help")}<span>Shortcuts</span></button>
+        <a class="gh" href="{REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub {ic("external")}</a>
       </div>
-      <a class="gh" href="{REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub {ic("external")}</a>
     </header>
     <div id="scroll">
       <main id="view">
 {body}
-{legal}
       </main>
     </div>
   </div>
@@ -471,8 +490,8 @@ def layout(
     <div class="np-track">
       <span class="np-cover ph" id="np-cover" aria-hidden="true">♪</span>
       <span class="np-text">
-        <a id="np-title" class="np-title" href="{home_href}">Pick a song to start</a>
-        <a id="np-album" class="np-album" href="{home_href}"></a>
+        <span id="np-title" class="np-title">Pick a song to start</span>
+        <span id="np-album" class="np-album"></span>
       </span>
     </div>
     <div class="np-center">
@@ -490,7 +509,7 @@ def layout(
       </div>
     </div>
     <div class="np-right">
-      <a class="ibtn" id="np-lyrics" href="{home_href}" aria-label="Lyrics" title="Lyrics" hidden>{ic("lyrics")}</a>
+      <a class="ibtn" id="np-lyrics" href="{home_href}" aria-label="Lyrics" title="Lyrics (L)" aria-disabled="true">{ic("lyrics")}</a>
       <button class="ibtn" id="np-queue" type="button" aria-label="Queue" aria-pressed="false" title="Queue (Q)">{ic("queue")}</button>
       <button class="ibtn" id="np-sleep" type="button" aria-label="Sleep timer" aria-pressed="false" title="Sleep timer">{ic("moon")}<span id="np-sleep-left" class="sleepleft" hidden></span></button>
       <span class="vol">{ic("volume")}<input class="range" id="np-vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume"></span>
@@ -498,7 +517,7 @@ def layout(
   </footer>
 </div>
 <aside id="queue" class="qpanel" aria-label="Queue" hidden>
-  <header class="qhead"><h2>Queue</h2><button class="ibtn" type="button" id="queue-close" aria-label="Close queue">{ic("close")}</button></header>
+  <header class="qhead"><div><h2>Queue</h2><p class="qsum" id="queue-sum"></p></div><button class="ibtn" type="button" id="queue-close" aria-label="Close queue">{ic("close")}</button></header>
   <div id="queue-body" class="qbody"></div>
 </aside>
 <div id="sleepmenu" class="menu" role="menu" aria-label="Sleep timer" hidden>
@@ -514,6 +533,7 @@ def layout(
   <div class="modalbox">
     <header class="qhead"><h2 id="help-title">Keyboard shortcuts</h2><button class="ibtn" type="button" id="help-close" aria-label="Close">{ic("close")}</button></header>
     {SHORTCUTS_HTML}
+    <button type="button" class="toolbtn tvtoggle" id="tv-toggle">TV mode</button>
   </div>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -542,7 +562,8 @@ def render_home(albums: list[Album]) -> str:
   <h1 class="big">{esc(ARTIST)}</h1>
   <p class="ameta">{plural(len(albums), "album")} · {plural(total, "song")}{span}</p>
   <div class="actions">
-    <button class="btn" type="button" data-shuffle-all>{ic("shuffle")} Shuffle all</button>
+    <button class="btn" type="button" data-shuffle-all>{ic("shuffle")} Shuffle songs</button>
+    <button class="btn ghost" type="button" data-shuffle-albums title="Play every album, in a random album order">{ic("disc")} Shuffle albums</button>
     <button class="btn ghost" type="button" data-play-all>{ic("play")} Play in order</button>
     <a class="btn ghost" href="{ALL_ZIP}" download="{ALL_ZIP}">{ic("download")} Download all lyrics</a>
   </div>
@@ -673,7 +694,8 @@ def render_album(album: Album) -> str:
             f'<span class="ttitle">{esc(s.title)}</span>'
             f'<span class="tq"><button type="button" class="tqb" data-queue-next="{s.gi}" aria-label="Play {esc(s.title)} next" title="Play next">{ic("queue")}</button>'
             f'<button type="button" class="tqb" data-queue-add="{s.gi}" aria-label="Add {esc(s.title)} to queue" title="Add to queue">{ic("plus")}</button>'
-            f'<a class="tqb tdl" href="{s.slug}/lyrics.{lyr_ext}" download="{esc(s.slug)}.{lyr_ext}" aria-label="Download lyrics for {esc(s.title)}" title="Download lyrics (.{lyr_ext})">{ic("download")}</a></span>'
+            f'<a class="tqb tdl" href="{s.slug}/lyrics.{lyr_ext}" download="{esc(s.slug)}.{lyr_ext}" aria-label="Download lyrics for {esc(s.title)}" title="Download lyrics (.{lyr_ext})">{ic("download")}</a>'
+            f'<button type="button" class="tqb tmore" data-more="{s.gi}" data-dl="{s.slug}/lyrics.{lyr_ext}" aria-label="More actions for {esc(s.title)}">{ic("more")}</button></span>'
             f'<a class="tlyr" href="{s.slug}/" aria-label="Lyrics for {esc(s.title)}" title="Lyrics">{ic("lyrics")}</a></div>'
         )
     year = f"{album.year} · " if album.year else ""
@@ -730,7 +752,7 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
     assert album is not None
     has_sync = bool(song.lrc_lines)
 
-    meta = [f'<a href="../">{esc(album.title)}</a>']
+    meta = [esc(album.title)]
     if song.volume:
         meta.append(esc(volume_label(song.volume)))
     if album.year:
@@ -774,18 +796,11 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
     <button type="button" id="sizem" aria-label="Smaller text">A−</button>
     <button type="button" id="sizep" aria-label="Larger text">A+</button>
   </span>
-  <button type="button" class="toolbtn" id="lyrics-full" title="Fullscreen lyrics (F)">{ic("expand")} Fullscreen</button>
   <label class="filebtn">Use my own audio file<input id="audiofile" type="file" accept="audio/*"></label>
 </div>"""
     else:
         synced_block = tabs = tools = ""
 
-    pager = (
-        '<nav class="pager" aria-label="Songs in this album">'
-        + (f'<a class="prev" href="../{prev.slug}/">← {esc(prev.title)}</a>' if prev else "<span></span>")
-        + (f'<a class="next" href="../{nxt.slug}/">{esc(nxt.title)} →</a>' if nxt else "<span></span>")
-        + "</nav>"
-    )
     first_line = next((ln.strip() for ln in song.plain.split("\n") if ln.strip()), "")
     if len(first_line) > 90:
         first_line = first_line[:87].rstrip() + "…"
@@ -794,7 +809,6 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
 
     body = f"""
 <article id="song" data-i="{song.gi}">
-{f'<button type="button" class="lyrics-exit" id="lyrics-exit" aria-label="Exit fullscreen lyrics" title="Exit fullscreen (Esc)">{ic("close")}</button>' if has_sync else ""}
 <div class="bleed shead">
   {cover_link(album.cover_url, "midcover", album.title, f'data-play-track="{song.gi}"')}
   <div class="ahead-text">
@@ -814,7 +828,7 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
 {synced_block}
 {plain_block}
 {credit_html}
-{pager}
+{f'<button type="button" class="fsbtn" id="lyrics-full" aria-label="Fullscreen lyrics" title="Fullscreen lyrics (F)">{ic("expand", "ic i-expand")}{ic("compress", "ic i-compress")}</button>' if has_sync else ""}
 </article>
 """
     return layout(
@@ -1110,7 +1124,7 @@ def serve(port: int, open_browser: bool) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build the matoub-lyrics static site.")
+    parser = argparse.ArgumentParser(description="Build the matoub-player static site.")
     parser.add_argument("--serve", action="store_true", help="serve the built site locally")
     parser.add_argument("--port", type=int, default=8000, help="port for --serve (default 8000)")
     parser.add_argument("--open", action="store_true", help="open the browser with --serve")
