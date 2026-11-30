@@ -637,7 +637,7 @@
         title: t.t,
         artist: "Matoub Lounès",
         album: a.t,
-        artwork: a.c ? [{ src: a.c }] : [],
+        artwork: a.c ? [{ src: a.c, sizes: "512x512" }] : [],
       });
       navigator.mediaSession.playbackState = isPlaying() ? "playing" : "paused";
     } catch (e) { /* unsupported */ }
@@ -649,6 +649,8 @@
     set("previoustrack", previous);
     set("nexttrack", () => advance(false));
     set("seekto", (d) => seek(d.seekTime));
+    set("seekforward", (d) => P.cur >= 0 && seek(now() + ((d && d.seekOffset) || 10)));
+    set("seekbackward", (d) => P.cur >= 0 && seek(now() - ((d && d.seekOffset) || 10)));
   }
 
   /* ================================================================== *
@@ -807,6 +809,7 @@
     initSongView();
     initHome();
     renderQueue();
+    initExtras();
   }
 
   document.addEventListener("click", (e) => {
@@ -1054,7 +1057,7 @@
   });
   on((kind) => {
     if (kind !== "track" || restoring) return;
-    if (lyricsOnPlay && P.cur >= 0 && location.pathname !== trackUrl(P.cur)) go(trackUrl(P.cur));
+    if ((lyricsOnPlay || isTV()) && P.cur >= 0 && location.pathname !== trackUrl(P.cur)) go(trackUrl(P.cur));
   });
 
 
@@ -1438,7 +1441,11 @@
   function setTV(on, quiet) {
     html.classList.toggle("tv", !!on);
     store.set("ml-tv", on ? "1" : "0");
+    if (!on) bodyEl.classList.remove("drawer-open", "idle");
     syncTvBtn();
+    syncTvInput();
+    wakeIdle();
+    initExtras();
     if (!quiet) toast(on ? "TV mode on." : "TV mode off.");
   }
   if (tvBtn) tvBtn.addEventListener("click", () => setTV(!isTV()));
@@ -1453,10 +1460,12 @@
     return cs.visibility !== "hidden" && cs.display !== "none";
   };
   function dpadScope() {
+    if (!osk.hidden) return osk;
     if (!helpEl.hidden) return helpEl;
     if (!sheet.hidden) return sheet;
     if (!sleepMenu.hidden) return sleepMenu;
     if (!qEl.hidden) return qEl;
+    if (drawerOpen()) return document.querySelector(".side");
     return document;
   }
   function tvFocusFirst() {
@@ -1481,7 +1490,7 @@
     if (scope !== document && !scope.contains(cur)) return tvFocusFirst();
     const c = cur.getBoundingClientRect();
     const horiz = dir === "Left" || dir === "Right";
-    let best = null, bestScore = Infinity;
+    let best = null, bestScore = Infinity, rowMatch = false;
     for (const n of scope.querySelectorAll(FOCUSABLE)) {
       if (n === cur || cur.contains(n) || n.contains(cur) || !usable(n)) continue;
       const r = n.getBoundingClientRect();
@@ -1492,6 +1501,7 @@
         primary = Math.max(0, dir === "Right" ? r.left - c.right : c.left - r.right);
         overlap = Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top);
         const cross = overlap > 0 ? 0 : Math.abs(dy);
+        if (overlap > 0) rowMatch = true;
         const score = primary + Math.abs(dx) * 0.05 + cross * 3;
         if (score < bestScore) { bestScore = score; best = n; }
       } else {
@@ -1503,11 +1513,14 @@
         if (score < bestScore) { bestScore = score; best = n; }
       }
     }
+    if (dir === "Left" && scope === document && !rowMatch && !bodyEl.classList.contains("lyrics-full")) { setDrawer(true); return true; }
     if (best) {
       best.focus({ preventScroll: true });
       best.scrollIntoView({ block: horiz ? "nearest" : "center", inline: "nearest" });
       return true;
     }
+    if (dir === "Left" && scope === document && !bodyEl.classList.contains("lyrics-full")) { setDrawer(true); return true; }
+    if (dir === "Right" && drawerOpen() && scope === document.querySelector(".side")) { setDrawer(false); tvFocusFirst(); return true; }
     if (!horiz) {
       const sc = scrollerOf(cur);
       if (sc) { sc.scrollBy({ top: (dir === "Down" ? 1 : -1) * sc.clientHeight * 0.7 }); return true; }
@@ -1515,11 +1528,15 @@
     return false;
   }
   function goBack() {
-    if (!sheet.hidden) closeSheet();
+    if (!nv.hidden) closeNow();
+    else if (bodyEl.classList.contains("tools-open")) setToolsOpen(false);
+    else if (!osk.hidden) closeOsk();
+    else if (!sheet.hidden) closeSheet();
     else if (!helpEl.hidden) setHelpOpen(false);
     else if (document.body.classList.contains("lyrics-full")) setFullLyrics(false);
     else if (!sleepMenu.hidden) sleepMenu.hidden = true;
     else if (!qEl.hidden) setQueueOpen(false);
+    else if (drawerOpen()) setDrawer(false);
     else history.back();
   }
   const playing = () => document.body.dataset.state === "playing";
@@ -1536,13 +1553,28 @@
     if (name && KEYS[name]) { e.preventDefault(); KEYS[name](); return; }
     if (!isTV() || e.metaKey || e.ctrlKey || e.altKey) return;
     const t = e.target;
-    const typing = t.closest && t.closest("input:not([type=range]):not([type=checkbox]):not([type=file]), textarea, [contenteditable]");
+    const typing = !!(t.closest && t.closest("input:not([type=range]):not([type=checkbox]):not([type=file]), textarea, [contenteditable]")) && !t.readOnly;
+    if (t === input && input.readOnly && e.key === "Enter") { e.preventDefault(); e.stopImmediatePropagation(); openOsk(); return; }
+    if (e.key === "PageDown" || e.key === "PageUp" || e.keyCode === 427 || e.keyCode === 428) {
+      const dn = e.key === "PageDown" || e.keyCode === 428;
+      const sc = scrollerOf(document.activeElement) || scrollerOf($("view") && $("view").firstElementChild);
+      if (sc) { e.preventDefault(); sc.scrollBy({ top: (dn ? 1 : -1) * sc.clientHeight * 0.8 }); }
+      return;
+    }
+    const full = bodyEl.classList.contains("lyrics-full") && sheet.hidden && helpEl.hidden && qEl.hidden && sleepMenu.hidden && osk.hidden;
+    if (full && e.key === "Enter") { e.preventDefault(); e.stopImmediatePropagation(); toggle(); return; }
     if (e.keyCode === 461 || e.keyCode === 10009 || e.key === "BrowserBack" || e.key === "GoBack" || (e.key === "Backspace" && !typing)) {
       e.preventDefault(); goBack(); return;
     }
     const m = /^Arrow(Up|Down|Left|Right)$/.exec(e.key);
     if (!m) return;
     const dir = m[1];
+    if (full) { // karaoke lyrics: ◀ ▶ change song, ▲ ▼ text size
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (P.cur >= 0) { if (dir === "Left") previous(); else if (dir === "Right") advance(false); }
+      if (dir === "Up") setLyricSize(lyricSize + 1); else if (dir === "Down") setLyricSize(lyricSize - 1);
+      return;
+    }
     if (t.closest && (t.closest("select") || (picker.classList.contains("open") && picker.contains(t)))) return; // native/own arrow handling
     if (typing && (dir === "Left" || dir === "Right")) return; // caret movement
     if (t.id === "np-range" && (dir === "Left" || dir === "Right")) { // seek with the bar focused
@@ -1561,6 +1593,339 @@
     new MutationObserver(() => {
       if (isTV() && (!document.activeElement || document.activeElement === document.body || !document.contains(document.activeElement))) tvFocusFirst();
     }).observe(viewEl, { childList: true });
+  }
+
+  /* ================================================================== *
+   * Phone: lyrics settings sheet, Now playing view, swipe gestures
+   * ================================================================== */
+  const bodyEl = document.body;
+  function setToolsOpen(o) {
+    bodyEl.classList.toggle("tools-open", !!o);
+    const b = $("tools-toggle");
+    if (b) b.setAttribute("aria-expanded", String(!!o));
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (!t.closest) return;
+    if (t.closest("#tools-toggle")) { setToolsOpen(!bodyEl.classList.contains("tools-open")); return; }
+    if (bodyEl.classList.contains("tools-open") && !t.closest("#tools")) setToolsOpen(false);
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && bodyEl.classList.contains("tools-open")) { setToolsOpen(false); e.stopImmediatePropagation(); } }, true);
+
+  const nv = document.createElement("section");
+  nv.id = "nowview";
+  nv.className = "nowview";
+  nv.hidden = true;
+  nv.setAttribute("aria-label", "Now playing");
+  nv.innerHTML =
+    '<div class="nv-grab"><button class="ibtn" type="button" id="nv-close" aria-label="Close now playing">' + icon("chevron") + '</button><span>Now playing</span><span class="nv-sp"></span></div>' +
+    '<div class="nv-art" id="nv-art" aria-hidden="true"></div>' +
+    '<div class="nv-meta"><h2 id="nv-title"></h2><p id="nv-album"></p></div>' +
+    '<div class="nv-lyr" id="nv-lyr" hidden><p class="nv-prev"></p><p class="nv-cur"></p><p class="nv-next"></p></div>' +
+    '<div class="nv-seek"><span class="time" id="nv-cur">0:00</span><input class="range" id="nv-range" type="range" min="0" max="100" step="0.1" value="0" aria-label="Position"><span class="time" id="nv-dur">0:00</span></div>' +
+    '<div class="nv-ctrls"><button class="ibtn" type="button" id="nv-shuffle" aria-label="Shuffle" aria-pressed="false">' + icon("shuffle") + '</button>' +
+    '<button class="ibtn big" type="button" id="nv-prev" aria-label="Previous">' + icon("prev") + '</button>' +
+    '<button class="playbtn" type="button" id="nv-play" aria-label="Play/pause">' + icon("play", "ic i-play") + icon("pause", "ic i-pause") + '</button>' +
+    '<button class="ibtn big" type="button" id="nv-next" aria-label="Next">' + icon("next") + '</button>' +
+    '<button class="ibtn" type="button" id="nv-repeat" aria-label="Repeat" aria-pressed="false">' + icon("repeat") + '</button></div>' +
+    '<div class="nv-more"><a class="toolbtn" id="nv-lyrics" href="#">' + icon("lyrics") + ' Lyrics</a><button class="toolbtn" type="button" id="nv-queue">' + icon("queue") + ' Queue</button><button class="toolbtn" type="button" id="nv-sleep">' + icon("moon") + ' Sleep</button></div>';
+  document.body.appendChild(nv);
+  const nvq = (sel) => nv.querySelector(sel);
+  const phone = () => window.matchMedia("(max-width: 820px)").matches;
+  const nvState = { i: -2, lines: [], k: -2, drag: false };
+
+  function nvLyr() {
+    const box = $("nv-lyr");
+    const ls = nvState.lines;
+    if (!ls.length) { box.hidden = true; return; }
+    box.hidden = false;
+    const t = now();
+    let k = -1;
+    for (let j = 0; j < ls.length; j++) { if (ls[j].t <= t) k = j; else break; }
+    if (k === nvState.k) return;
+    nvState.k = k;
+    const txt = (j) => (j >= 0 && j < ls.length ? ls[j].x || "♪" : "");
+    box.children[0].textContent = txt(k - 1);
+    box.children[1].textContent = txt(k);
+    box.children[2].textContent = txt(k + 1);
+  }
+  function renderNv() {
+    if (nv.hidden) return;
+    if (P.cur < 0) { closeNow(); return; }
+    const t = TRACKS[P.cur];
+    const a = LIB.albums[t.a];
+    if (nvState.i !== P.cur) {
+      const i = P.cur;
+      nvState.i = i; nvState.lines = []; nvState.k = -2;
+      $("nv-title").textContent = t.t;
+      $("nv-album").textContent = a.t + (a.y ? " · " + a.y : "");
+      const art = $("nv-art");
+      art.textContent = "";
+      if (a.c) { const im = new Image(); im.alt = ""; im.src = a.c; art.appendChild(im); } else art.textContent = "♪";
+      nvq("#nv-lyrics").href = trackUrl(i);
+      fetch(trackUrl(i)).then((r) => (r.ok ? r.text() : "")).then((h) => {
+        const d = new DOMParser().parseFromString(h, "text/html");
+        const ls = [...d.querySelectorAll("#lyrics-synced .line")].map((p) => ({ t: parseFloat(p.dataset.t) || 0, x: p.textContent.trim() }));
+        if (nvState.i === i) { nvState.lines = ls; nvLyr(); }
+      }).catch(() => {});
+    }
+    nvq("#nv-shuffle").setAttribute("aria-pressed", el.shuffle.getAttribute("aria-pressed"));
+    nvq("#nv-repeat").setAttribute("aria-pressed", el.repeat.getAttribute("aria-pressed"));
+    nvq("#nv-repeat").innerHTML = el.repeat.innerHTML;
+    if (!nvState.drag) {
+      const d = duration(), n = now();
+      const r = $("nv-range");
+      r.max = String(d || 100); r.value = String(n);
+      r.style.setProperty("--p", (d ? (n / d) * 100 : 0) + "%");
+      $("nv-cur").textContent = fmt(n);
+      $("nv-dur").textContent = fmt(d);
+    }
+    nvLyr();
+  }
+  function openNow() {
+    if (P.cur < 0) { toast("Pick a song first."); return; }
+    nv.hidden = false;
+    bodyEl.classList.add("nv-open");
+    nvState.i = -2;
+    renderNv();
+    nvq("#nv-close").focus({ preventScroll: true });
+  }
+  function closeNow() { nv.hidden = true; bodyEl.classList.remove("nv-open"); }
+  nvq("#nv-close").addEventListener("click", closeNow);
+  nvq("#nv-play").addEventListener("click", () => el.play.click());
+  nvq("#nv-prev").addEventListener("click", () => el.prev.click());
+  nvq("#nv-next").addEventListener("click", () => el.next.click());
+  nvq("#nv-shuffle").addEventListener("click", () => { el.shuffle.click(); renderNv(); });
+  nvq("#nv-repeat").addEventListener("click", () => { el.repeat.click(); renderNv(); });
+  nvq("#nv-lyrics").addEventListener("click", closeNow);
+  nvq("#nv-queue").addEventListener("click", () => { closeNow(); setQueueOpen(true); });
+  nvq("#nv-sleep").addEventListener("click", () => { closeNow(); $("np-sleep").click(); });
+  const nvRange = $("nv-range");
+  nvRange.addEventListener("input", () => { nvState.drag = true; $("nv-cur").textContent = fmt(parseFloat(nvRange.value)); nvRange.style.setProperty("--p", (nvRange.value / (nvRange.max || 1)) * 100 + "%"); });
+  nvRange.addEventListener("change", () => { nvState.drag = false; seek(parseFloat(nvRange.value)); });
+  on(() => { if (!nv.hidden) renderNv(); });
+  setInterval(() => { if (!nv.hidden) renderNv(); }, 400);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !nv.hidden) { closeNow(); e.stopImmediatePropagation(); } }, true);
+
+  // swipe the player bar: ◀ ▶ change song, ▲ (or tap) opens Now playing; swipe the Now playing view down to close
+  (function () {
+    const area = document.querySelector(".np-track");
+    if (!area) return;
+    let s0 = null;
+    area.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" && phone()) s0 = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId }; });
+    area.addEventListener("pointerup", (e) => {
+      if (!s0 || e.pointerId !== s0.id) return;
+      const dx = e.clientX - s0.x, dy = e.clientY - s0.y, dt = Date.now() - s0.t;
+      s0 = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (P.cur >= 0) { if (dx < 0) advance(false); else previous(); } }
+      else if (dy < -40 && Math.abs(dy) > Math.abs(dx)) openNow();
+      else if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && dt < 500) openNow();
+    });
+    area.addEventListener("pointercancel", () => { s0 = null; });
+    let g = null;
+    nv.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" && !e.target.closest("input, button, a")) g = { x: e.clientX, y: e.clientY, id: e.pointerId }; });
+    nv.addEventListener("pointerup", (e) => {
+      if (!g || e.pointerId !== g.id) return;
+      const dx = e.clientX - g.x, dy = e.clientY - g.y;
+      g = null;
+      if (dy > 90 && dy > Math.abs(dx) * 1.3) closeNow();
+      else if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5 && P.cur >= 0) { if (dx < 0) advance(false); else previous(); }
+    });
+    nv.addEventListener("pointercancel", () => { g = null; });
+  })();
+
+  /* ---- lock screen position + keep the screen awake while lyrics are on show ---- */
+  let lastPosAt = 0;
+  function updatePosition(force) {
+    if (!("mediaSession" in navigator) || !navigator.mediaSession.setPositionState || P.cur < 0 || P.mode !== "audio") return;
+    const n = Date.now();
+    if (!force && n - lastPosAt < 1000) return;
+    lastPosAt = n;
+    const d = duration();
+    if (!(d > 0) || !isFinite(d)) return;
+    try { navigator.mediaSession.setPositionState({ duration: d, playbackRate: audio.playbackRate || 1, position: Math.min(Math.max(0, now()), d) }); } catch (e) { /* unsupported */ }
+  }
+  on((k) => { if (k === "tick" || k === "state" || k === "track") updatePosition(k !== "tick"); });
+  audio.addEventListener("seeked", () => updatePosition(true));
+  audio.addEventListener("loadedmetadata", () => updatePosition(true));
+
+  let wake = null;
+  async function syncWake() {
+    if (!navigator.wakeLock) return;
+    const song = $("song");
+    const want = isPlaying() && document.visibilityState === "visible" &&
+      (isTV() || bodyEl.classList.contains("lyrics-full") || !nv.hidden || !!(song && song.dataset.current));
+    try {
+      if (want && !wake) {
+        wake = await navigator.wakeLock.request("screen");
+        wake.addEventListener("release", () => { wake = null; });
+      } else if (!want && wake) {
+        const w = wake; wake = null; await w.release();
+      }
+    } catch (e) { wake = null; }
+  }
+  on(() => { syncWake(); });
+  document.addEventListener("visibilitychange", syncWake);
+  setInterval(syncWake, 5000);
+
+  /* ================================================================== *
+   * TV extras: browse drawer, quick row, on-screen keyboard, idle, karaoke
+   * ================================================================== */
+  const drawerOpen = () => bodyEl.classList.contains("drawer-open");
+  function setDrawer(o) {
+    bodyEl.classList.toggle("drawer-open", !!o);
+    if (o) {
+      const n = document.querySelector(".side .libitem[aria-current]") || document.querySelector(".side .navlink, .side a");
+      if (n) n.focus();
+    }
+  }
+  (function () {
+    const top = document.querySelector(".top");
+    if (!top || $("tv-menu")) return;
+    const b = document.createElement("button");
+    b.type = "button"; b.id = "tv-menu"; b.className = "optbtn tvonly";
+    b.innerHTML = icon("home") + "<span>Browse</span>";
+    b.addEventListener("click", () => setDrawer(!drawerOpen()));
+    top.insertBefore(b, top.firstChild);
+    const side = document.querySelector(".side");
+    if (side) side.addEventListener("click", (e) => { if (e.target.closest("a")) setDrawer(false); });
+  })();
+
+  // on-screen keyboard for search (typing with a remote is miserable)
+  const osk = document.createElement("div");
+  osk.id = "osk"; osk.className = "modal"; osk.hidden = true;
+  osk.setAttribute("role", "dialog"); osk.setAttribute("aria-label", "Search keyboard");
+  const OSK_KEYS = "abcdefghijklmnopqrstuvwxyz0123456789".split("").concat(["ɣ", "ɛ", "ḥ", "ṛ", "ṭ", "ẓ", "ḍ", "č", "ǧ", "'", "-"]);
+  osk.innerHTML = '<div class="modalbox osk"><output class="osk-text" id="osk-text"></output><div class="osk-grid">' +
+    OSK_KEYS.map((k) => '<button type="button" class="oskk" data-k="' + k + '">' + k + "</button>").join("") +
+    '</div><div class="osk-row"><button type="button" class="oskk wide" data-k=" ">Space</button><button type="button" class="oskk wide" data-act="del">Delete</button>' +
+    '<button type="button" class="oskk wide" data-act="clear">Clear</button><button type="button" class="oskk wide" data-act="native">Native keyboard</button>' +
+    '<button type="button" class="oskk wide primary" data-act="done">Done</button></div></div>';
+  document.body.appendChild(osk);
+  let nativeKb = false;
+  function syncTvInput() { input.readOnly = isTV() && !nativeKb; }
+  function oskSet(v) {
+    input.value = v;
+    $("osk-text").textContent = v;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function openOsk() {
+    $("osk-text").textContent = input.value;
+    osk.hidden = false;
+    const first = osk.querySelector(".oskk");
+    if (first) first.focus();
+  }
+  function closeOsk() { osk.hidden = true; }
+  osk.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) { if (e.target === osk) closeOsk(); return; }
+    if (b.dataset.k !== undefined) oskSet(input.value + b.dataset.k);
+    else if (b.dataset.act === "del") oskSet(input.value.slice(0, -1));
+    else if (b.dataset.act === "clear") oskSet("");
+    else if (b.dataset.act === "native") { nativeKb = true; syncTvInput(); closeOsk(); input.focus(); }
+    else if (b.dataset.act === "done") { closeOsk(); tvFocusFirst(); }
+  });
+  input.addEventListener("click", () => { if (isTV() && input.readOnly) openOsk(); });
+  document.addEventListener("click", (e) => {
+    if (isTV() && e.target.closest && e.target.closest("[data-focus-search]")) { setDrawer(false); setTimeout(openOsk, 0); }
+  });
+  syncTvInput();
+
+  // fade the chrome after 30 s without input while a song plays (kind to OLED screens)
+  let idleT = 0;
+  function wakeIdle() {
+    bodyEl.classList.remove("idle");
+    clearTimeout(idleT);
+    if (isTV()) idleT = setTimeout(() => { if (isPlaying()) bodyEl.classList.add("idle"); }, 30000);
+  }
+  ["keydown", "pointermove", "pointerdown", "wheel"].forEach((ev) => document.addEventListener(ev, wakeIdle, { passive: true, capture: true }));
+  on((k) => { if (k === "state" && isTV()) wakeIdle(); });
+  wakeIdle();
+
+  /* ================================================================== *
+   * Per-page extras (run after every in-page navigation)
+   * ================================================================== */
+  const KEEP = "keep-lyrics";
+  function initOffline() {
+    const old = $("offline-btn");
+    if (old) old.remove();
+    const bar = document.querySelector(".actions.bar");
+    const links = [...document.querySelectorAll(".trow .tlyr")];
+    if (!bar || !links.length || $("song") || !window.caches) return;
+    const urls = [location.href.split("#")[0].split("?")[0]].concat(links.map((a) => a.href));
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.id = "offline-btn"; btn.className = "dlbtn";
+    bar.appendChild(btn);
+    let saved = false, busy = false;
+    const paint = () => { btn.innerHTML = icon(saved ? "check" : "download") + (saved ? " Saved offline · remove" : " Save lyrics offline"); };
+    caches.open(KEEP).then((c) => Promise.all(urls.map((u) => c.match(u)))).then((r) => { saved = r.every(Boolean); paint(); }).catch(paint);
+    btn.addEventListener("click", async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const c = await caches.open(KEEP);
+        if (saved) {
+          await Promise.all(urls.map((u) => c.delete(u)));
+          saved = false;
+          toast("Removed from offline.");
+        } else {
+          let n = 0;
+          for (const u of urls) {
+            const r = await fetch(u, { cache: "reload" });
+            if (!r.ok) throw new Error("bad response");
+            await c.put(u, r);
+            btn.textContent = "Saving… " + ++n + "/" + urls.length;
+          }
+          saved = true;
+          toast("Lyrics saved. They open without a connection.");
+        }
+      } catch (e) { toast("Couldn't save offline. Try again with a connection."); }
+      busy = false;
+      paint();
+    });
+  }
+  function initTvQuick() {
+    const old = $("tvquick");
+    if (old) old.remove();
+    const bar = document.querySelector(".sortbar");
+    const cards = [...document.querySelectorAll(".card[data-year]")];
+    if (!isTV() || !bar || !cards.length) return;
+    const wrap = document.createElement("div");
+    wrap.id = "tvquick"; wrap.className = "tvquick";
+    const mk = (label, fn, cls) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn " + (cls || "ghost"); b.textContent = label;
+      b.addEventListener("click", fn);
+      wrap.appendChild(b);
+    };
+    if (P.cur >= 0) mk("▶ Continue · " + TRACKS[P.cur].t, () => { if (!isPlaying()) toggle(); go(trackUrl(P.cur)); }, "");
+    const decades = [...new Set(cards.map((c) => Math.floor(+c.dataset.year / 10) * 10).filter((d) => d > 0))].sort();
+    if (decades.length) {
+      const l = document.createElement("span");
+      l.className = "tvq-l"; l.textContent = "Jump to";
+      wrap.appendChild(l);
+      decades.forEach((d) => mk(d + "s", () => {
+        const c = cards.find((x) => Math.floor(+x.dataset.year / 10) * 10 === d);
+        const a = c && c.querySelector("a");
+        if (a) { a.focus({ preventScroll: true }); a.scrollIntoView({ block: "center" }); }
+      }));
+    }
+    bar.parentNode.insertBefore(wrap, bar);
+  }
+  function initKaraoke() {
+    const song = $("song");
+    if (!isTV() || !song || !$("lyrics-synced") || P.cur !== +song.dataset.i || bodyEl.classList.contains("lyrics-full")) return;
+    setFullLyrics(true);
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    const n = parseInt(store.get("tvHint") || "0", 10) || 0;
+    if (n < 3) { store.set("tvHint", String(n + 1)); toast("◀ ▶ change song · OK play/pause · ▲ ▼ text size · Back to exit"); }
+  }
+  function initExtras() {
+    setToolsOpen(false);
+    closeNow();
+    initOffline();
+    initTvQuick();
+    initKaraoke();
   }
 
   /* ---- global shortcuts ---- */
