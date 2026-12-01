@@ -12,7 +12,6 @@ No framework, no dependencies, no backend. A single Python script turns the lyri
 - **Synced lyrics** that follow the music: the current line is highlighted and scrolled into view, and clicking any line jumps to that moment in the song.
 - **Plain lyrics** view for reading, with a one-click switch between synced and plain.
 - **Sync nudge** (±0.25 s) when timings feel slightly early or late.
-- **Use my own audio file** to play a local recording against the synced lyrics.
 - **Lyrics size** control (A− / A+) and a **fullscreen lyrics** mode.
 - **Timing credits** shown per song, read from the `[by:]` tag in the `.lrc` file.
 

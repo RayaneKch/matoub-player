@@ -16,7 +16,7 @@ import webbrowser
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 # --------------------------------------------------------------------------- #
 # Config
@@ -463,6 +463,7 @@ def layout(
 <link rel="preconnect" href="https://archive.org" crossorigin>
 <link rel="dns-prefetch" href="https://archive.org">
 <link rel="icon" href="{FAVICON}">
+<link rel="icon" type="image/png" sizes="192x192" href="{root}assets/icons/icon-192.png">
 <link rel="apple-touch-icon" href="{root}assets/icons/apple-touch-icon.png">
 <link rel="manifest" href="{root}manifest.webmanifest">
 {ld}
@@ -475,6 +476,7 @@ def layout(
 </head>
 <body>
 {SPRITE}
+<a class="skip" href="#view">Skip to content</a>
 <div class="app">
   <aside class="side" aria-label="Library">
     <nav class="panel nav">
@@ -490,7 +492,7 @@ def layout(
   </aside>
   <div class="main panel">
     <header class="top">
-      <a class="brand brand-m" href="{home_href}"><span class="logo" aria-hidden="true">♪</span></a>
+      <a class="brand brand-m" href="{home_href}" aria-label="{esc(ARTIST)} — home"><span class="logo" aria-hidden="true">♪</span></a>
       <form class="gsearch" role="search" onsubmit="return false">
         {ic("search")}
         <input id="q" type="search" placeholder="Search titles or lyrics…" aria-label="Search titles or lyrics" autocomplete="off" spellcheck="false">
@@ -508,7 +510,7 @@ def layout(
       </div>
     </header>
     <div id="scroll">
-      <main id="view">
+      <main id="view" tabindex="-1">
 {body}
       </main>
     </div>
@@ -824,8 +826,8 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
         synced_block = f'<div id="lyrics-synced" class="lyrics synced" lang="kab">{lines}</div>'
         tabs = """
 <div class="tabs" role="tablist" aria-label="Lyrics view">
-  <button type="button" role="tab" aria-selected="true" data-view="synced">Synced</button>
-  <button type="button" role="tab" aria-selected="false" data-view="plain">Plain</button>
+  <button type="button" role="tab" id="tab-synced" aria-controls="lyrics" aria-selected="true" data-view="synced">Synced</button>
+  <button type="button" role="tab" id="tab-plain" aria-controls="lyrics-plain" tabindex="-1" aria-selected="false" data-view="plain">Plain</button>
 </div>"""
         tools_toggle = f'<button type="button" class="toolbtn only-phone" id="tools-toggle" aria-expanded="false" aria-controls="tools">{ic("more")} Lyrics settings</button>'
         tools = f"""
@@ -840,7 +842,6 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
     <button type="button" id="sizem" aria-label="Smaller text">A−</button>
     <button type="button" id="sizep" aria-label="Larger text">A+</button>
   </span>
-  <label class="filebtn">Use my own audio file<input id="audiofile" type="file" accept="audio/*"></label>
 </div>"""
     else:
         synced_block = tabs = tools = tools_toggle = ""
@@ -977,6 +978,12 @@ def write_discovery_files(albums: list[Album], tracks: list[Song]) -> None:
         + "".join(f"  <url><loc>{esc(SITE_URL + u)}</loc><lastmod>{today}</lastmod></url>\n" for u in urls)
         + "</urlset>\n",
     )
+    nf = ('<!doctype html><html lang="kab"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+          '<meta name="robots" content="noindex"><title>Page not found · ' + esc(SITE_TITLE) + '</title>'
+          '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#fff;font:16px/1.5 system-ui,sans-serif;text-align:center;padding:1rem}'
+          'a{display:inline-block;margin-top:1rem;padding:.7rem 1.4rem;border-radius:999px;background:#ee6c3f;color:#140e0b;font-weight:800;text-decoration:none}</style></head>'
+          '<body><main><h1>Page not found</h1><p>This page doesn’t exist, or it moved.</p><a href="' + esc(urlparse(SITE_URL).path or "/") + '">Back to the lyrics</a></main></body></html>')
+    write(OUT_DIR / "404.html", nf)
     write(OUT_DIR / "robots.txt", f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}sitemap.xml\n")
     write(
         OUT_DIR / "manifest.webmanifest",

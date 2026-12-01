@@ -248,7 +248,6 @@
     mode: "audio", // "audio" | "timer"
     timer: { on: false, base: 0, at: 0 },
     offset: 0, // lyric time = playback time + offset
-    objectUrl: null,
     ended: false,
     pending: 0, // position to jump to once the audio has loaded (resume, shared links)
     sleep: null, // { at: ms timestamp } or { eos: true } (stop after this song)
@@ -333,10 +332,6 @@
     P.ended = false;
     P.offset = 0;
     P.pending = 0;
-    if (P.objectUrl) {
-      URL.revokeObjectURL(P.objectUrl);
-      P.objectUrl = null;
-    }
     P.timer = { on: false, base: 0, at: 0 };
     const t = TRACKS[i];
     if (t.s) {
@@ -476,18 +471,6 @@
     start();
   }
 
-  function useFile(file) {
-    if (P.cur < 0 || !file) return;
-    if (P.objectUrl) URL.revokeObjectURL(P.objectUrl);
-    P.objectUrl = URL.createObjectURL(file);
-    P.mode = "audio";
-    P.timer = { on: false, base: 0, at: 0 };
-    audio.src = P.objectUrl;
-    audio.play().catch(onAudioError);
-    toast("Playing your file: " + file.name);
-    emit("track");
-  }
-
   audio.addEventListener("playing", () => { el.np.classList.remove("np-loading"); emit("state"); });
   audio.addEventListener("waiting", () => el.np.classList.add("np-loading"));
   audio.addEventListener("pause", () => emit("state"));
@@ -584,6 +567,7 @@
       el.range.style.setProperty("--p", (d ? (t / d) * 100 : 0) + "%");
     }
     el.cur.textContent = fmt(seeking ? parseFloat(el.range.value) : t);
+    el.range.setAttribute("aria-valuetext", fmt(t) + " of " + fmt(d || 0));
     el.dur.textContent = fmt(d);
     const playing = isPlaying();
     document.body.dataset.state = playing ? "playing" : "paused";
@@ -806,6 +790,7 @@
     document.title = page.title;
     scroller.scrollTop = 0;
     afterSwap();
+    if (push) view.focus({ preventScroll: true });
     if (u.hash) {
       const t = document.getElementById(u.hash.slice(1));
       if (t) t.scrollIntoView();
@@ -944,16 +929,28 @@
         toast("Shared moment at " + fmt(t) + ". Press play to listen.");
       }
     }
-    document.querySelectorAll(".tabs [data-view]").forEach((btn) =>
+    document.querySelectorAll(".tabs [data-view]").forEach((btn) => {
+      btn.addEventListener("keydown", (e) => {
+        const tabs = [...document.querySelectorAll(".tabs [data-view]")];
+        let n = tabs.indexOf(btn);
+        if (e.key === "ArrowRight") n = (n + 1) % tabs.length;
+        else if (e.key === "ArrowLeft") n = (n - 1 + tabs.length) % tabs.length;
+        else if (e.key === "Home") n = 0;
+        else if (e.key === "End") n = tabs.length - 1;
+        else return;
+        e.preventDefault(); e.stopPropagation();
+        tabs[n].focus(); tabs[n].click();
+      });
       btn.addEventListener("click", () => {
         const v = btn.dataset.view;
         document.querySelectorAll(".tabs [data-view]").forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
         lyricsEl.hidden = v !== "synced";
         $("lyrics-plain").hidden = v !== "plain";
+        document.querySelectorAll(".tabs [data-view]").forEach((b) => b.tabIndex = b === btn ? 0 : -1);
         const tools = $("tools");
         if (tools) tools.hidden = v !== "synced";
-      })
-    );
+      });
+    });
     if (!lyricsEl) return;
 
     $("sizem").addEventListener("click", () => setLyricSize(lyricSize - 1));
@@ -1006,12 +1003,6 @@
     };
     $("offm").addEventListener("click", () => setOffset(P.offset - 0.25));
     $("offp").addEventListener("click", () => setOffset(P.offset + 0.25));
-    $("audiofile").addEventListener("change", (e) => {
-      const f = e.target.files && e.target.files[0];
-      if (!f) return;
-      if (P.cur !== i) { P.base = albumQueue; buildOrder(i); load(i); }
-      useFile(f);
-    });
     lyricsEl.addEventListener("click", (e) => {
       const p = e.target.closest(".line");
       if (!p || p.classList.contains("gap")) return;
@@ -1324,10 +1315,31 @@
    * Help dialog, lyrics text size, fullscreen lyrics
    * ================================================================== */
   const helpEl = $("help");
+  let helpFrom = null;
   function setHelpOpen(open) {
+    if (open) helpFrom = document.activeElement;
     helpEl.hidden = !open;
     if (open) $("help-close").focus();
+    else if (helpFrom && helpFrom.focus) { helpFrom.focus(); helpFrom = null; }
   }
+  helpEl.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab") return;
+    const f = [...helpEl.querySelectorAll("button,a[href],[tabindex]:not([tabindex='-1'])")].filter((n) => n.offsetParent);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+  if (matchMedia("(max-width: 700px)").matches && input) input.placeholder = "Search";
+  // any cover that fails to load becomes the plain placeholder
+  document.addEventListener("error", (e) => {
+    const t = e.target;
+    if (t && t.tagName === "IMG" && t.classList.contains("card-cover") || t && t.tagName === "IMG" && /cover/i.test(t.className)) {
+      const ph = document.createElement("span");
+      ph.className = t.className + " ph"; ph.textContent = "♪"; ph.setAttribute("aria-hidden", "true");
+      t.replaceWith(ph);
+    }
+  }, true);
   $("opt-help").addEventListener("click", () => setHelpOpen(helpEl.hidden));
   $("help-close").addEventListener("click", () => setHelpOpen(false));
   helpEl.addEventListener("click", (e) => { if (e.target === helpEl) setHelpOpen(false); });
@@ -1990,7 +2002,7 @@
     }
   });
 
-  window.addEventListener("pagehide", () => P.objectUrl && URL.revokeObjectURL(P.objectUrl));
+  window.addEventListener("pagehide", () => { if (audio.getAttribute("src")) audio.pause(); });
 
   // offline support + "install as app" (needs https or localhost)
   if ("serviceWorker" in navigator) {
