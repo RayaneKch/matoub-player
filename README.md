@@ -10,13 +10,16 @@ No framework, no dependencies, no backend. A single Python script turns the lyri
 
 ### Lyrics
 - **Synced lyrics** that follow the music: the current line is highlighted and scrolled into view, and clicking any line jumps to that moment in the song.
+- **Interlude bar**: the empty space between stanzas drains a bar down to the next lyric, with the time left on the right.
 - **Plain lyrics** view for reading, with a one-click switch between synced and plain.
 - **Sync nudge** (±0.25 s) when timings feel slightly early or late.
 - **Lyrics size** control (A− / A+) and a **fullscreen lyrics** mode.
+- **Text anchor** for the lyrics: left, center or right, remembered across songs.
 - **Timing credits** shown per song, read from the `[by:]` tag in the `.lrc` file.
 
 ### Player
 - Persistent player bar: play/pause, previous/next, seek, volume, shuffle and repeat (off / all / one).
+- Click the volume icon (or press `M`) to mute; nudging the volume slider up unmutes again.
 - Navigation never interrupts playback; pages swap in place while the music keeps playing.
 - **Queue panel** with *play next*, *add to queue*, drag-to-reorder and remove.
 - **Resume**: remembers the last song, position and queue, and offers to continue on your next visit.

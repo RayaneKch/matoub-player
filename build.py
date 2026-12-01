@@ -309,6 +309,10 @@ _ICONS = {
     "repeat-one": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3M11 10h1.2v4.5"/></g>',
     "lyrics": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h13"/></g>',
     "volume": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></g>',
+    "volume-off": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5zM16.5 9.5l5 5M21.5 9.5l-5 5"/></g>',
+    "align-left": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h14"/></g>',
+    "align-center": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M7 12h10M5 18h14"/></g>',
+    "align-right": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M10 12h10M6 18h14"/></g>',
     "search": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></g>',
     "download": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16"/></g>',
     "external": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4 10 14M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></g>',
@@ -541,7 +545,7 @@ def layout(
       <a class="ibtn" id="np-lyrics" href="{home_href}" aria-label="Lyrics" title="Lyrics (L)" aria-disabled="true">{ic("lyrics")}</a>
       <button class="ibtn" id="np-queue" type="button" aria-label="Queue" aria-pressed="false" title="Queue (Q)">{ic("queue")}</button>
       <button class="ibtn" id="np-sleep" type="button" aria-label="Sleep timer" aria-pressed="false" title="Sleep timer">{ic("moon")}<span id="np-sleep-left" class="sleepleft" hidden></span></button>
-      <span class="vol">{ic("volume")}<input class="range" id="np-vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume"></span>
+      <span class="vol"><button class="volbtn" id="np-mute" type="button" aria-label="Mute" aria-pressed="false" title="Mute (M)">{ic("volume", "ic i-vol")}{ic("volume-off", "ic i-muted")}</button><input class="range" id="np-vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume"></span>
     </div>
   </footer>
 </div>
@@ -819,9 +823,11 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
         if song.has_lyrics
         else '<p class="inote">Instrumental · no lyrics</p>'
     )
+    gap_bar = '<span class="gapbar" aria-hidden="true"><span class="gapfill"></span></span><span class="gaptime" aria-hidden="true"></span>'
     if has_sync:
         lines = "".join(
-            f'<p class="line{"" if text else " gap"}" data-t="{t:.2f}">{esc(text)}</p>' for t, text in song.lrc_lines
+            f'<p class="line{"" if text else " gap"}" data-t="{t:.2f}">{esc(text) if text else gap_bar}</p>'
+            for t, text in song.lrc_lines
         )
         synced_block = f'<div id="lyrics-synced" class="lyrics synced" lang="kab">{lines}</div>'
         tabs = """
@@ -841,6 +847,11 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
   <span class="offset" title="Lyrics text size">Text
     <button type="button" id="sizem" aria-label="Smaller text">A−</button>
     <button type="button" id="sizep" aria-label="Larger text">A+</button>
+  </span>
+  <span class="align" role="group" aria-label="Text anchor">Align
+    <button type="button" class="alignbtn" id="al-l" aria-label="Anchor the lyrics left" aria-pressed="true" title="Anchor left">{ic("align-left")}</button>
+    <button type="button" class="alignbtn" id="al-c" aria-label="Anchor the lyrics in the center" aria-pressed="false" title="Anchor center">{ic("align-center")}</button>
+    <button type="button" class="alignbtn" id="al-r" aria-label="Anchor the lyrics right" aria-pressed="false" title="Anchor right">{ic("align-right")}</button>
   </span>
 </div>"""
     else:

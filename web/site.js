@@ -616,13 +616,28 @@
   });
   const savedVol = parseFloat(store.get("vol"));
   if (isFinite(savedVol)) el.vol.value = String(Math.min(1, Math.max(0, savedVol)));
+  const muteBtn = $("np-mute");
+  function setMuted(m, announce) {
+    audio.muted = !!m;
+    if (muteBtn) {
+      muteBtn.setAttribute("aria-pressed", String(audio.muted));
+      muteBtn.setAttribute("aria-label", audio.muted ? "Unmute" : "Mute");
+      muteBtn.title = (audio.muted ? "Unmute" : "Mute") + " (M)";
+    }
+    if (announce) toast(audio.muted ? "Muted." : "Sound on.");
+  }
+  if (muteBtn) muteBtn.addEventListener("click", () => setMuted(!audio.muted, true));
   const applyVol = () => {
     audio.volume = parseFloat(el.vol.value);
     el.vol.style.setProperty("--p", audio.volume * 100 + "%");
     store.set("vol", String(audio.volume));
   };
-  el.vol.addEventListener("input", applyVol);
+  el.vol.addEventListener("input", () => {
+    applyVol();
+    if (audio.muted && audio.volume > 0) setMuted(false); // dragging the slider up unmutes
+  });
   applyVol();
+  setMuted(false);
 
   function updateMediaSession() {
     if (!("mediaSession" in navigator) || P.cur < 0) return;
@@ -955,12 +970,35 @@
 
     $("sizem").addEventListener("click", () => setLyricSize(lyricSize - 1));
     $("sizep").addEventListener("click", () => setLyricSize(lyricSize + 1));
+
+    // text anchor: left, center or right (remembered across songs)
+    const ALIGNS = ["left", "center", "right"];
+    const alignBtns = ["al-l", "al-c", "al-r"].map((id) => $(id));
+    const plainEl = $("lyrics-plain");
+    const setAlign = (v) => {
+      const a = ALIGNS.includes(v) ? v : "left";
+      lyricsEl.dataset.align = a;
+      if (plainEl) plainEl.dataset.align = a;
+      alignBtns.forEach((b, k) => b && b.setAttribute("aria-pressed", String(ALIGNS[k] === a)));
+      store.set("lyricAlign", a);
+    };
+    alignBtns.forEach((b, k) => b && b.addEventListener("click", () => setAlign(ALIGNS[k])));
+    setAlign(store.get("lyricAlign") || "left");
     $("lyrics-full").addEventListener("click", () => setFullLyrics(!document.body.classList.contains("lyrics-full")));
     root.addEventListener("wheel", () => (userScrolledAt = Date.now()), { passive: true });
     root.addEventListener("touchmove", () => (userScrolledAt = Date.now()), { passive: true });
 
     const lines = [...lyricsEl.querySelectorAll(".line")];
     const times = lines.map((l) => parseFloat(l.dataset.t));
+    // empty lines mark the space between stanzas: show a bar filling up to the next lyric
+    const gaps = lines
+      .map((el, k) => ({ el, start: times[k], end: times[k + 1], on: false }))
+      .filter((g) => g.el.classList.contains("gap"))
+      .map((g) => ({
+        ...g,
+        fill: g.el.querySelector(".gapfill"),
+        time: g.el.querySelector(".gaptime"),
+      }));
     const auto = $("autoscroll");
     const offv = $("offv");
     let active = -2;
@@ -975,9 +1013,34 @@
       return r;
     };
 
+    function paintGaps(t) {
+      for (const g of gaps) {
+        const end = g.end ?? (duration() > g.start ? duration() : Infinity);
+        if (!(t >= g.start && t < end)) {
+          if (g.on) {
+            g.on = false;
+            g.el.classList.remove("waiting");
+            g.fill.style.transform = "scaleX(1)";
+            g.time.textContent = "";
+          }
+          continue;
+        }
+        const span = end - g.start;
+        const p = span > 0 ? Math.min(1, (t - g.start) / span) : 1;
+        g.on = true;
+        g.el.classList.add("waiting");
+        // the bar starts full and drains as the next lyric gets closer
+        g.fill.style.transform = "scaleX(" + (1 - p).toFixed(4) + ")";
+        const left = isFinite(end - t) ? fmt(Math.max(0, Math.ceil(end - t))) : "";
+        if (g.time.textContent !== left) g.time.textContent = left;
+      }
+    }
+
     function paint(force) {
       const mine = P.cur === i;
-      const idx = mine ? activeIndex(now() + P.offset) : -1;
+      const t = now() + P.offset;
+      paintGaps(mine ? t : -1);
+      const idx = mine ? activeIndex(t) : -1;
       if (idx === active && !force) return;
       active = idx;
       lines.forEach((l, k) => {
@@ -1994,7 +2057,7 @@
       else if (k === "p" && P.cur >= 0) previous();
       else if (k === "s") el.shuffle.click();
       else if (k === "r") el.repeat.click();
-      else if (k === "m") { audio.muted = !audio.muted; toast(audio.muted ? "Muted." : "Sound on."); }
+      else if (k === "m") setMuted(!audio.muted, true);
       else if (k === "q") setQueueOpen(qEl.hidden);
       else if (k === "l" && P.cur >= 0) go(trackUrl(P.cur));
       else if (k === "f") setFullLyrics(!document.body.classList.contains("lyrics-full"));
