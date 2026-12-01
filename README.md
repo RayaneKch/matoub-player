@@ -1,6 +1,6 @@
 # Matoub Lounès · Player
 
-A fast, static website for the complete discography of **Matoub Lounès** (1956–1998): **223 songs across 28 albums** (1978–1998), each with plain and **time-synced lyrics**, a built-in streaming player, and full-text search.
+A fast, static website for the complete discography of **Matoub Lounès** (1956–1998): **224 songs across 28 albums** (1978–1998) — 223 with plain and **time-synced lyrics**, plus an instrumental — a built-in streaming player, and full-text search.
 
 **Live site:** https://rayanekch.github.io/matoub-player/
 
@@ -36,7 +36,7 @@ No framework, no dependencies, no backend. A single Python script turns the lyri
 ### Downloads and sharing
 - Download any song as `.txt` or `.lrc`, a whole album as a zip, or the entire collection as one zip.
 - Link to each album on the Internet Archive.
-- **Share** button that copies a song link, optionally at the exact moment you're listening to (`…/song/?t=63`).
+- **Share** button that copies a song or album link; Shift-click a song to pin the exact moment you're listening to (`…/song/?t=63`).
 - Open Graph and Twitter tags, so shared links show the album cover.
 
 ### Look and feel
@@ -75,11 +75,13 @@ track-order.json ┘
 
 Both lyric folders mirror each other, so a song has a `.txt` and a `.lrc` with the same name. Albums are named `<year> - <title>`; albums released in two parts use `Vol1 - …` / `Vol2 - …` subfolders. Files are UTF-8, since titles and lyrics use Kabyle Latin letters.
 
+A track with no lyrics (an instrumental) has no `.txt` and no `.lrc`; it is listed in `audio.json` under `instrumentals` and still appears on its album and plays.
+
 ### Data files
 
 | File | Format |
 | --- | --- |
-| `audio.json` | `{"songs": {"<album>/<song>": "<mp3 url>"}, "covers": {"<album>": "<image url>"}}` |
+| `audio.json` | `{"songs": {"<album>/<song>": "<mp3 url>"}, "covers": {"<album>": "<image url>"}, "lengths": {"<album>/<song>": <seconds>}, "instrumentals": ["<album>/<song>"]}` |
 | `audio-manual.json` | Same shape; wins over `audio.json` |
 | `track-order.json` | `{"<album>/<song>": <track number>}` |
 

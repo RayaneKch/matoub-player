@@ -133,6 +133,7 @@
   "1987 - Tissirt n Ndama/Dayen idub ṛṛuḥ": "https://archive.org/download/matoub-lounes-tissirt-n-ndama-1987/Dayen%20idub%20%E1%B9%9B%E1%B9%9Bu%E1%B8%A5.mp3",
   "1987 - Tissirt n Ndama/Sseḥseb": "https://archive.org/download/matoub-lounes-tissirt-n-ndama-1987/Sse%E1%B8%A5seb.mp3",
   "1987 - Tissirt n Ndama/Taddart-a": "https://archive.org/download/matoub-lounes-tissirt-n-ndama-1987/Taddart-a.mp3",
+  "1987 - Tissirt n Ndama/Instrumental (Tensa tafat)": "https://archive.org/download/matoub-lounes-tissirt-n-ndama-1987/Instrumental%20%28Tensa%20tafat%29.mp3",
   "1987 - Tissirt n Ndama/Tensa tafat": "https://archive.org/download/matoub-lounes-tissirt-n-ndama-1987/Tensa%20tafat.mp3",
   "1987 - Tissirt n Ndama/Tissirt n ndama": "https://archive.org/download/matoub-lounes-tissirt-n-ndama-1987/Tissirt%20n%20ndama.mp3",
   "1987 - Tissirt n Ndama/Udem n lezzayer": "https://archive.org/download/matoub-lounes-tissirt-n-ndama-1987/Udem%20n%20lezzayer.mp3",
@@ -254,5 +255,11 @@
   "1997 - Au Nom de Tous Les Miens": "https://archive.org/download/matoub-lounes-au-nom-de-tous-les-miens-v2-1997/__ia_thumb.jpg",
   "1998 - Lettre Ouverte Aux": "https://archive.org/download/matoub-lounes-lettre-ouverte-aux-v2-1998/__ia_thumb.jpg"
  },
+ "lengths": {
+  "1987 - Tissirt n Ndama/Instrumental (Tensa tafat)": 334
+ },
+ "instrumentals": [
+  "1987 - Tissirt n Ndama/Instrumental (Tensa tafat)"
+ ],
  "tracks": {}
 }

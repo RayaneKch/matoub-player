@@ -125,6 +125,18 @@
     return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   };
 
+  /** Share a link: the system sheet where available, otherwise copy it. */
+  async function shareLink(url, title, copied) {
+    try {
+      if (navigator.share) { await navigator.share({ title, url }); return; }
+      await navigator.clipboard.writeText(url);
+      toast(copied || "Link copied.");
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+      window.prompt("Copy this link", url);
+    }
+  }
+
   /* ================================================================== *
    * Search helpers (Kabyle-friendly: ɣ→gh, ɛ/ε→3, underdots ignored)
    * ================================================================== */
@@ -738,6 +750,14 @@
   });
   document.querySelector("[data-focus-search]").addEventListener("click", () => input.focus());
 
+  // the home search tip stays out of the way until someone starts to search
+  const tip = $("search-tip");
+  const showTip = () => { if (tip) tip.hidden = false; };
+  const hideTip = () => { if (tip) tip.hidden = true; };
+  input.addEventListener("focus", showTip);
+  input.addEventListener("input", showTip);
+  input.addEventListener("blur", () => { if (!input.value) hideTip(); });
+
   /* ================================================================== *
    * Navigation: swap #view instead of reloading, so audio never stops.
    * ================================================================== */
@@ -871,6 +891,9 @@
       queueNext(+b.dataset.queueNext);
     } else if ((b = t.closest("[data-queue-add]"))) {
       queueAdd(+b.dataset.queueAdd);
+    } else if (t.closest("[data-share]")) {
+      const heading = document.querySelector(".ahead-text .big");
+      shareLink(location.origin + location.pathname, heading ? heading.textContent : document.title, "Link copied.");
     } else if ((b = t.closest(".trow")) && !t.closest("a")) {
       const i = +b.dataset.i;
       if (i === P.cur) toggle();
@@ -903,18 +926,12 @@
     playBtn.addEventListener("click", () => (P.cur === i ? toggle() : playTrack(i, albumQueue)));
     const shareBtn = $("song-share");
     if (shareBtn) {
-      shareBtn.addEventListener("click", async () => {
-        const t = P.cur === i ? Math.floor(now()) : 0;
+      shareBtn.addEventListener("click", (e) => {
+        // a plain click shares the song; Shift-click pins the moment being played
+        const t = e.shiftKey && P.cur === i ? Math.floor(now()) : 0;
         const url = location.origin + location.pathname + (t > 2 ? "?t=" + t : "");
         const title = TRACKS[i].t + " · " + LIB.albums[TRACKS[i].a].t;
-        try {
-          if (navigator.share) { await navigator.share({ title, url }); return; }
-          await navigator.clipboard.writeText(url);
-          toast(t > 2 ? "Link copied, opens at " + fmt(t) + "." : "Link copied.");
-        } catch (e) {
-          if (e && e.name === "AbortError") return;
-          window.prompt("Copy this link", url);
-        }
+        shareLink(url, title, t > 2 ? "Link copied, opens at " + fmt(t) + "." : "Link copied.");
       });
     }
     // a shared link like …/song/?t=63 opens ready to play from that moment
@@ -1086,9 +1103,7 @@
       : '<span class="qcover ph">♪</span>';
     return (
       `<li class="qitem${state}" data-pos="${pos}">` +
-      (upcoming
-        ? `<span class="qgrip" role="button" tabindex="0" data-qgrip="${pos}" aria-label="Drag to reorder, or press the up and down arrow keys" title="Drag to reorder">${icon("grip")}</span>`
-        : '<span class="qgrip off" aria-hidden="true"></span>') +
+      `<span class="qgrip" role="button" tabindex="0" data-qgrip="${pos}" aria-label="Drag to reorder, or press the up and down arrow keys" title="Drag to reorder">${icon("grip")}</span>` +
       cover +
       `<button class="qplay" type="button" data-qplay="${pos}"><span class="qt">${escapeHtml(t.t)}</span><span class="qa">${escapeHtml(a.t)}${a.y ? " · " + a.y : ""}</span></button>` +
       `<span class="qdur">${fmt(t.d || 0)}</span>` +
@@ -1142,11 +1157,20 @@
     }
   }, true);
 
-  /** Move the queue entry at `from` so that it ends up at index `to`. */
+  /** Move the queue entry at `from` to index `to` (the index it should occupy afterwards). */
   function moveInQueue(from, to) {
-    if (from <= P.pos || to <= P.pos || to >= P.order.length || from === to) return;
+    const n = P.order.length;
+    if (from < 0 || from >= n) return;
+    to = Math.max(0, Math.min(to, n - 1));
+    if (to === from) return;
     const [m] = P.order.splice(from, 1);
     P.order.splice(to, 0, m);
+    if (from === P.pos) {
+      P.pos = to; // the playing song itself moved: keep it current
+    } else {
+      const cur = P.pos > from ? P.pos - 1 : P.pos;
+      P.pos = to <= cur ? cur + 1 : cur;
+    }
     renderQueue();
   }
 
@@ -1170,9 +1194,9 @@
     renderQueue();
   });
 
-  // drag a song by its handle (mouse, touch or pen); a line shows where it will land
+  // drag any song by its handle (mouse, touch or pen); a line shows where it will land
   let drag = null;
-  const qItems = () => [...qBody.querySelectorAll("#qlist .qitem.up")];
+  const qItems = () => [...qBody.querySelectorAll("#qlist .qitem")];
   function markDrop() {
     qItems().forEach((it) => it.classList.remove("drop-above", "drop-below"));
     if (!drag || drag.to === drag.from || drag.to === drag.from + 1) return;
@@ -1220,7 +1244,7 @@
     const pos = +g.dataset.qgrip;
     const to = e.key === "ArrowUp" ? pos - 1 : pos + 1;
     moveInQueue(pos, to);
-    const moved = qBody.querySelector(`[data-qgrip="${Math.min(Math.max(to, P.pos + 1), P.order.length - 1)}"]`);
+    const moved = qBody.querySelector(`[data-qgrip="${Math.min(Math.max(to, 0), P.order.length - 1)}"]`);
     if (moved) moved.focus();
   });
 

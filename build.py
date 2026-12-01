@@ -124,14 +124,19 @@ class Song:
     title: str
     slug: str
     plain: str
-    plain_path: Path
+    plain_path: Path | None = None  # None for instrumentals: audio but no lyric file
     lrc_path: Path | None = None
     lrc_tags: dict[str, str] = field(default_factory=dict)
     lrc_lines: list[tuple[float, str]] = field(default_factory=list)
     audio_url: str | None = None
+    length: int | None = None  # seconds, for tracks with no .lrc to carry [length:]
     album: "Album | None" = None
     gi: int = -1  # global track index (position in assets/tracks.js)
     volume: str = ""  # e.g. "Vol1 - Asirem" for albums released as two volumes, else ""
+
+    @property
+    def has_lyrics(self) -> bool:
+        return self.plain_path is not None
 
     @property
     def key(self) -> str:
@@ -145,7 +150,7 @@ class Song:
     @property
     def duration(self) -> float:
         last = self.lrc_lines[-1][0] if self.lrc_lines else 0
-        length = parse_length(self.lrc_tags.get("length"))
+        length = parse_length(self.lrc_tags.get("length")) or self.length
         return float(max(length or 0, last + 5)) if length else last + 15
 
 
@@ -199,16 +204,30 @@ def collect(warnings: list[str], audio: dict) -> list[Album]:
         groups: list[tuple[str, Path]] = [("", adir)] + [
             (nfc(v.name), v) for v in sorted((p for p in adir.iterdir() if p.is_dir()), key=lambda p: nfc(p.name))
         ]
+        # Audio entries for this album, split into (volume, title). An entry that has no
+        # .txt and is listed under "instrumentals" becomes a song with audio but no lyrics.
+        audio_here: dict[tuple[str, str], str] = {}
+        prefix = dirname + "/"
+        for key, url in audio["songs"].items():
+            if not key.startswith(prefix):
+                continue
+            parts = key[len(prefix):].split("/")
+            if len(parts) == 1:
+                audio_here[("", parts[0])] = url
+            elif len(parts) == 2:
+                audio_here[(parts[0], parts[1])] = url
+
         taken_songs: set[str] = set()
         for vol, gdir in groups:
             # album order = track number from the MP3 tags; songs without one go last, A-Z
-            def track_no(p: Path, vol=vol) -> tuple:
-                n = audio["tracks"].get(order_key(dirname, vol, nfc(p.stem).strip()))
-                return (0, n, "") if n is not None else (1, 0, slugify(p.stem))
+            def track_no(title: str, vol=vol) -> tuple:
+                n = audio["tracks"].get(order_key(dirname, vol, title))
+                return (0, n, "") if n is not None else (1, 0, slugify(title))
 
-            files = sorted(gdir.glob("*.txt"), key=track_no)
-            if files and all(track_no(f)[0] == 1 for f in files):
+            files = sorted(gdir.glob("*.txt"), key=lambda p: track_no(nfc(p.stem).strip()))
+            if files and all(track_no(nfc(f.stem).strip())[0] == 1 for f in files):
                 unordered.append(f"{dirname}{'/' + vol if vol else ''}")
+            group: list[Song] = []
             for f in files:
                 song_title = nfc(f.stem).strip()
                 song = Song(
@@ -220,6 +239,7 @@ def collect(warnings: list[str], audio: dict) -> list[Album]:
                     volume=vol,
                 )
                 song.audio_url = audio["songs"].get(song.key)
+                song.length = audio["lengths"].get(song.key)
                 if song.audio_url and not album.archive_url:
                     item = archive_item(song.audio_url)
                     album.archive_url = f"https://archive.org/details/{item}" if item else None
@@ -229,7 +249,29 @@ def collect(warnings: list[str], audio: dict) -> list[Album]:
                     song.lrc_tags, song.lrc_lines = parse_lrc(read_text(lrc))
                 else:
                     warnings.append(f"no .lrc for: {song.key}")
-                album.songs.append(song)
+                group.append(song)
+
+            seen = {s.title for s in group}
+            for (v, title), url in audio_here.items():
+                key = "/".join(x for x in (dirname, vol, title) if x)
+                if v != vol or title in seen or key not in audio["instrumentals"]:
+                    continue
+                song = Song(
+                    title=title,
+                    slug=unique(slugify(title), taken_songs),
+                    plain="",
+                    album=album,
+                    volume=vol,
+                    audio_url=url,
+                    length=audio["lengths"].get(key),
+                )
+                if url and not album.archive_url:
+                    item = archive_item(url)
+                    album.archive_url = f"https://archive.org/details/{item}" if item else None
+                group.append(song)
+
+            group.sort(key=lambda s: track_no(s.title))
+            album.songs.extend(group)
 
         for vol, leftover in synced:
             warnings.append(f".lrc without matching .txt: {dirname}/{vol + '/' if vol else ''}{leftover}")
@@ -418,6 +460,8 @@ def layout(
 <meta name="twitter:title" content="{esc(page_title)}">
 <meta name="twitter:description" content="{esc(desc)}">
 <meta name="twitter:image" content="{esc(og_image)}">
+<link rel="preconnect" href="https://archive.org" crossorigin>
+<link rel="dns-prefetch" href="https://archive.org">
 <link rel="icon" href="{FAVICON}">
 <link rel="apple-touch-icon" href="{root}assets/icons/apple-touch-icon.png">
 <link rel="manifest" href="{root}manifest.webmanifest">
@@ -541,6 +585,7 @@ def render_home(albums: list[Album]) -> str:
 
     body = f"""
 <div class="bleed hero">
+  <p class="tip" id="search-tip" hidden>Search tip: type <kbd>gh</kbd> for ɣ, <kbd>3</kbd> for ɛ, and skip the dots under letters. Press <kbd>/</kbd> to jump to search.</p>
   <p class="kind">Complete discography</p>
   <h1 class="big">{esc(ARTIST)}</h1>
   <p class="ameta">{plural(len(albums), "album")} · {plural(total, "song")}{span}</p>
@@ -550,7 +595,6 @@ def render_home(albums: list[Album]) -> str:
     <button class="btn ghost" type="button" data-play-all>{ic("play")} Play in order</button>
     <a class="btn ghost" href="{ALL_ZIP}" download="{ALL_ZIP}">{ic("download")} Download all lyrics</a>
   </div>
-  <p class="tip">Search tip: type <kbd>gh</kbd> for ɣ, <kbd>3</kbd> for ɛ, and skip the dots under letters. Press <kbd>/</kbd> to jump to search.</p>
 </div>
 <div class="sortbar">
   <h2 class="shelf">Albums</h2>
@@ -669,17 +713,26 @@ def render_album(album: Album) -> str:
             if s.volume:
                 rows.append(f'<h2 class="volhead">{esc(volume_label(s.volume))}</h2>')
         n += 1
-        lyr_ext = "lrc" if s.lrc_path else "txt"
+        if s.has_lyrics:
+            lyr_ext = "lrc" if s.lrc_path else "txt"
+            dl = (
+                f'<a class="tqb tdl" href="{s.slug}/lyrics.{lyr_ext}" download="{esc(s.slug)}.{lyr_ext}" '
+                f'aria-label="Download lyrics for {esc(s.title)}" title="Download lyrics (.{lyr_ext})">{ic("download")}</a>'
+            )
+            dl_data = f' data-dl="{s.slug}/lyrics.{lyr_ext}"'
+        else:
+            dl = ""
+            dl_data = ""
         rows.append(
             f'<div class="trow" data-i="{s.gi}" role="button" tabindex="0" aria-label="Play {esc(s.title)}">'
             f'<span class="tn"><span class="num">{n}</span>{ic("play", "ic tplay")}'
             f'<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></span>'
-            f'<span class="ttitle">{esc(s.title)}</span>'
+            f'<span class="ttitle">{esc(s.title)}{"" if s.has_lyrics or "instrumental" in s.title.lower() else " · instrumental"}</span>'
             f'<span class="tq"><button type="button" class="tqb" data-queue-next="{s.gi}" aria-label="Play {esc(s.title)} next" title="Play next">{ic("queue")}</button>'
             f'<button type="button" class="tqb" data-queue-add="{s.gi}" aria-label="Add {esc(s.title)} to queue" title="Add to queue">{ic("plus")}</button>'
-            f'<a class="tqb tdl" href="{s.slug}/lyrics.{lyr_ext}" download="{esc(s.slug)}.{lyr_ext}" aria-label="Download lyrics for {esc(s.title)}" title="Download lyrics (.{lyr_ext})">{ic("download")}</a>'
-            f'<button type="button" class="tqb tmore" data-more="{s.gi}" data-dl="{s.slug}/lyrics.{lyr_ext}" aria-label="More actions for {esc(s.title)}">{ic("more")}</button></span>'
-            f'<a class="tlyr" href="{s.slug}/" aria-label="Lyrics for {esc(s.title)}" title="Lyrics">{ic("lyrics")}</a></div>'
+            f'{dl}'
+            f'<button type="button" class="tqb tmore" data-more="{s.gi}"{dl_data} aria-label="More actions for {esc(s.title)}">{ic("more")}</button></span>'
+            f'<a class="tlyr" href="{s.slug}/" aria-label="{"Lyrics" if s.has_lyrics else "Instrumental"} for {esc(s.title)}" title="{"Lyrics" if s.has_lyrics else "Instrumental"}">{ic("lyrics")}</a></div>'
         )
     year = f"{album.year} · " if album.year else ""
     body = f"""
@@ -695,6 +748,7 @@ def render_album(album: Album) -> str:
   <button class="playbig" type="button" data-play-album="{album.index}" aria-label="Play album">{ic("play")}</button>
   <button class="ibtn big" type="button" data-shuffle-album="{album.index}" aria-label="Shuffle album" title="Shuffle">{ic("shuffle")}</button>
   <span class="grow"></span>
+  <button class="dlbtn" type="button" data-share title="Copy a link to this album">{ic("share")} Share</button>
   <a class="dlbtn" href="lyrics.zip" download="{album.slug}-lyrics.zip" title="All lyrics of this album: .txt and .lrc">{ic("download")} Download lyrics</a>
   {f'<a class="dlbtn" href="{esc(album.archive_url)}" target="_blank" rel="noopener noreferrer" title="Open this album on the Internet Archive">{ic("external")} Internet Archive</a>' if album.archive_url else ""}
 </div>
@@ -744,7 +798,9 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
     if artist and artist != ARTIST and artist != "Lounès Matoub":
         meta.append(esc(artist))
 
-    downloads = [f'<a class="dlbtn" href="lyrics.txt" download="{esc(song.slug)}.txt" title="Plain lyrics">{ic("download")} .txt</a>']
+    downloads = []
+    if song.has_lyrics:
+        downloads.append(f'<a class="dlbtn" href="lyrics.txt" download="{esc(song.slug)}.txt" title="Plain lyrics">{ic("download")} .txt</a>')
     if has_sync:
         downloads.append(
             f'<a class="dlbtn" href="lyrics.lrc" download="{esc(song.slug)}.lrc" title="Time-synced lyrics (for players that show synced lyrics)">{ic("download")} .lrc</a>'
@@ -756,7 +812,11 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
     if listen_url:
         downloads.append(f'<a class="dlbtn" href="{esc(listen_url)}" rel="noopener noreferrer" target="_blank">{ic("external")} Listen</a>')
 
-    plain_block = f'<div id="lyrics-plain" class="lyrics plain" lang="kab"{" hidden" if has_sync else ""}>{plain_html(song.plain)}</div>'
+    plain_block = (
+        f'<div id="lyrics-plain" class="lyrics plain" lang="kab"{" hidden" if has_sync else ""}>{plain_html(song.plain)}</div>'
+        if song.has_lyrics
+        else '<p class="inote">Instrumental · no lyrics</p>'
+    )
     if has_sync:
         lines = "".join(
             f'<p class="line{"" if text else " gap"}" data-t="{t:.2f}">{esc(text)}</p>' for t, text in song.lrc_lines
@@ -767,6 +827,7 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
   <button type="button" role="tab" aria-selected="true" data-view="synced">Synced</button>
   <button type="button" role="tab" aria-selected="false" data-view="plain">Plain</button>
 </div>"""
+        tools_toggle = f'<button type="button" class="toolbtn only-phone" id="tools-toggle" aria-expanded="false" aria-controls="tools">{ic("more")} Lyrics settings</button>'
         tools = f"""
 <div class="tools" id="tools">
   <span class="offset" title="Nudge the lyrics if they feel early or late">Sync
@@ -782,7 +843,7 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
   <label class="filebtn">Use my own audio file<input id="audiofile" type="file" accept="audio/*"></label>
 </div>"""
     else:
-        synced_block = tabs = tools = ""
+        synced_block = tabs = tools = tools_toggle = ""
 
     first_line = next((ln.strip() for ln in song.plain.split("\n") if ln.strip()), "")
     if len(first_line) > 90:
@@ -803,8 +864,9 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
 <div class="actions bar">
   <button class="playbig" type="button" id="song-play" aria-label="Play">{ic("play", "ic i-play")}{ic("pause", "ic i-pause")}</button>
   {tabs}
+  {tools_toggle}
   <span class="grow"></span>
-  <button type="button" class="dlbtn" id="song-share" title="Copy a link to this song (at the current moment if it is playing)">{ic("share")} Share</button>
+  <button type="button" class="dlbtn" id="song-share" title="Copy a link to this song (Shift-click to include the current moment)">{ic("share")} Share</button>
   <span class="dls">{"".join(downloads)}</span>
 </div>
 {tools}
@@ -820,9 +882,10 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
         root="../../",
         path=song.url,
         image=album.cover_url or "",
-        description=f"Lyrics of “{song.title}” by {ARTIST}, from the album {album.title}"
+        description=(f"Lyrics of “{song.title}”" if song.has_lyrics else f"“{song.title}”")
+        + f" by {ARTIST}, from the album {album.title}"
         + (f" ({album.year})" if album.year else "")
-        + (f". Starts: {first_line}" if first_line else "."),
+        + (". Instrumental track." if not song.has_lyrics else (f". Starts: {first_line}" if first_line else ".")),
         jsonld={
             "@context": "https://schema.org",
             "@type": "MusicRecording",
@@ -853,8 +916,11 @@ def load_links(warnings: list[str]) -> dict[str, str]:
 
 
 def load_audio(warnings: list[str]) -> dict:
-    """Merge audio.json and audio-manual.json -> {"songs": {...}, "covers": {...}}."""
-    merged: dict = {"songs": {}, "covers": {}, "tracks": {}}
+    """Merge audio.json and audio-manual.json.
+
+    -> {"songs": {...}, "covers": {...}, "tracks": {...}, "lengths": {...}, "instrumentals": {...}}
+    """
+    merged: dict = {"songs": {}, "covers": {}, "tracks": {}, "lengths": {}, "instrumentals": set()}
     for path in AUDIO_FILES + (TRACK_ORDER_FILE,):
         if not path.is_file():
             continue
@@ -869,6 +935,12 @@ def load_audio(warnings: list[str]) -> dict:
             for key, url in (data.get(kind) or {}).items():
                 if isinstance(url, str) and url.startswith("https://"):
                     merged[kind][nfc(key)] = url
+        for key, seconds in (data.get("lengths") or {}).items():
+            if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds > 0:
+                merged["lengths"][nfc(key)] = int(round(seconds))
+        for key in data.get("instrumentals") or []:
+            if isinstance(key, str):
+                merged["instrumentals"].add(nfc(key))
         for key, n in (data.get("tracks") or {}).items():
             if isinstance(n, int) and not isinstance(n, bool):
                 merged["tracks"][order_key(*nfc(key).split("/"))] = n
@@ -880,6 +952,8 @@ def build_zips(albums: list[Album]) -> None:
 
     def add(z: zipfile.ZipFile, album: Album, prefix: str) -> None:
         for song in album.songs:
+            if not song.has_lyrics:
+                continue
             base = f"{prefix}{song.volume + '/' if song.volume else ''}{song.title}"
             z.write(song.plain_path, base + ".txt")
             if song.lrc_path:
@@ -1051,7 +1125,8 @@ def build() -> int:
             listen = links.get(song.key)
             song_dir = OUT_DIR / album.slug / song.slug
             write(song_dir / "index.html", render_song(song, prev, nxt, listen))
-            shutil.copyfile(song.plain_path, song_dir / "lyrics.txt")
+            if song.has_lyrics:
+                shutil.copyfile(song.plain_path, song_dir / "lyrics.txt")
             if song.lrc_path:
                 shutil.copyfile(song.lrc_path, song_dir / "lyrics.lrc")
                 n_synced += 1
