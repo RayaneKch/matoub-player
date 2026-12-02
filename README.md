@@ -47,7 +47,8 @@ No framework, no dependencies, no backend. A single Python script turns the lyri
 
 ### Installable and discoverable
 - **Installable web app** (manifest and icons), with an offline service worker. Pages you've opened keep working without a connection; audio needs the network.
-- `sitemap.xml`, canonical URLs and structured data (JSON-LD) for every album and song.
+- `sitemap.xml` with a real last-modified date per page (from the file's last commit), canonical URLs and structured data (JSON-LD) for every album and song: album and track lists, track durations, positions and breadcrumbs.
+- A themed **404 page** with a search box and every album, so a mistyped link still leads somewhere.
 - **About & stats** page with counts, songs per year and how to send corrections.
 
 ## How it works

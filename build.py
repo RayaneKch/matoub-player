@@ -10,6 +10,7 @@ import http.server
 import json
 import re
 import shutil
+import subprocess
 import sys
 import unicodedata
 import webbrowser
@@ -418,6 +419,24 @@ def plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
+def iso_duration(seconds: float) -> str:
+    """Seconds -> ISO 8601 duration, the form schema.org expects ('PT4M32S')."""
+    total = max(1, int(round(seconds)))
+    h, rest = divmod(total, 3600)
+    m, s = divmod(rest, 60)
+    return "PT" + (f"{h}H" if h else "") + (f"{m}M" if m else "") + (f"{s}S" if s or not (h or m) else "")
+
+
+def breadcrumbs(*items: tuple[str, str]) -> dict:
+    """('Home', url), ('Album', url), ... -> BreadcrumbList, in the order given."""
+    return {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": i, "name": name, "item": url} for i, (name, url) in enumerate(items, 1)
+        ],
+    }
+
+
 def layout(
     *,
     title: str,
@@ -733,7 +752,8 @@ def render_album(album: Album) -> str:
             f'<div class="trow" data-i="{s.gi}" role="button" tabindex="0" aria-label="Play {esc(s.title)}">'
             f'<span class="tn"><span class="num">{n}</span>{ic("play", "ic tplay")}'
             f'<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></span>'
-            f'<span class="ttitle">{esc(s.title)}{"" if s.has_lyrics or "instrumental" in s.title.lower() else " · instrumental"}</span>'
+            f'<span class="ttitle"><a class="tlink" href="{s.slug}/">{esc(s.title)}</a>'
+            f'{"" if s.has_lyrics or "instrumental" in s.title.lower() else " · instrumental"}</span>'
             f'<span class="tq"><button type="button" class="tqb" data-queue-next="{s.gi}" aria-label="Play {esc(s.title)} next" title="Play next">{ic("queue")}</button>'
             f'<button type="button" class="tqb" data-queue-add="{s.gi}" aria-label="Add {esc(s.title)} to queue" title="Add to queue">{ic("plus")}</button>'
             f'{dl}'
@@ -771,14 +791,28 @@ def render_album(album: Album) -> str:
         + f": lyrics of all {len(album.songs)} songs by {ARTIST}, with synced lyrics and streaming.",
         jsonld={
             "@context": "https://schema.org",
-            "@type": "MusicAlbum",
-            "name": album.title,
-            "url": f"{SITE_URL}{album.slug}/",
-            "byArtist": {"@type": "MusicGroup", "name": ARTIST},
-            **({"datePublished": str(album.year)} if album.year else {}),
-            **({"image": album.cover_url} if album.cover_url else {}),
-            "numTracks": len(album.songs),
-            "track": [{"@type": "MusicRecording", "name": x.title, "url": f"{SITE_URL}{x.url}"} for x in album.songs],
+            "@graph": [
+                {
+                    "@type": "MusicAlbum",
+                    "name": album.title,
+                    "url": f"{SITE_URL}{album.slug}/",
+                    "byArtist": {"@type": "MusicGroup", "name": ARTIST},
+                    **({"datePublished": str(album.year)} if album.year else {}),
+                    **({"image": album.cover_url} if album.cover_url else {}),
+                    "numTracks": len(album.songs),
+                    "track": [
+                        {
+                            "@type": "MusicRecording",
+                            "name": x.title,
+                            "url": f"{SITE_URL}{x.url}",
+                            "position": i,
+                            "duration": iso_duration(x.duration),
+                        }
+                        for i, x in enumerate(album.songs, 1)
+                    ],
+                },
+                breadcrumbs(("Home", SITE_URL), (album.title, f"{SITE_URL}{album.slug}/")),
+            ],
         },
     )
 
@@ -900,13 +934,29 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
         + (". Instrumental track." if not song.has_lyrics else (f". Starts: {first_line}" if first_line else ".")),
         jsonld={
             "@context": "https://schema.org",
-            "@type": "MusicRecording",
-            "name": song.title,
-            "url": f"{SITE_URL}{song.url}",
-            "byArtist": {"@type": "MusicGroup", "name": ARTIST},
-            "inAlbum": {"@type": "MusicAlbum", "name": album.title, "url": f"{SITE_URL}{album.slug}/"},
-            "inLanguage": "kab",
-            **({"image": album.cover_url} if album.cover_url else {}),
+            "@graph": [
+                {
+                    "@type": "MusicRecording",
+                    "name": song.title,
+                    "url": f"{SITE_URL}{song.url}",
+                    "byArtist": {"@type": "MusicGroup", "name": ARTIST},
+                    "inAlbum": {
+                        "@type": "MusicAlbum",
+                        "name": album.title,
+                        "url": f"{SITE_URL}{album.slug}/",
+                        **({"datePublished": str(album.year)} if album.year else {}),
+                    },
+                    "position": next((i for i, x in enumerate(album.songs, 1) if x is song), 1),
+                    "duration": iso_duration(song.duration),
+                    "inLanguage": "kab",
+                    **({"image": album.cover_url} if album.cover_url else {}),
+                },
+                breadcrumbs(
+                    ("Home", SITE_URL),
+                    (album.title, f"{SITE_URL}{album.slug}/"),
+                    (song.title, f"{SITE_URL}{song.url}"),
+                ),
+            ],
         },
     )
 
@@ -979,22 +1029,147 @@ def build_zips(albums: list[Album]) -> None:
             add(z, album, f"{album.dirname}/")
 
 
-def write_discovery_files(albums: list[Album], tracks: list[Song]) -> None:
-    """robots.txt, sitemap.xml, the web app manifest, and the offline service worker."""
+THEME_SCRIPT = '<script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>'
+
+# Only the 404 page needs these: it is served for any missing path, so it cannot use the app shell.
+NF_STYLE = """
+body.nf-body { overflow: auto; height: auto; min-height: 100%; }
+.nf { max-width: 940px; margin: 0 auto; padding: clamp(1.4rem, 4vw, 3rem) 1.25rem 3.5rem; }
+.nf-brand { display: inline-flex; align-items: center; gap: .5rem; font-weight: 800; font-size: 1.05rem; }
+.nf-note { color: var(--accent-text, var(--accent-hi)); }
+.nf-code { margin: 2.4rem 0 0; font-size: clamp(4.5rem, 15vw, 9rem); line-height: .85; font-weight: 900; letter-spacing: -.05em; color: var(--accent-text, var(--accent-hi)); }
+.nf h1 { margin: .5rem 0 .6rem; font-size: clamp(1.5rem, 3.6vw, 2.3rem); letter-spacing: -.02em; }
+.nf-msg { margin: 0 0 1.8rem; color: var(--muted); max-width: 48ch; }
+.nf-search { margin: 0 0 2.4rem; }
+.nf-l { display: block; margin-bottom: .45rem; font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: var(--dim); }
+.nf-row { display: flex; flex-wrap: wrap; gap: .5rem; max-width: 560px; }
+.nf-row input { flex: 1 1 14rem; min-width: 0; padding: .85rem 1.1rem; border: 0; border-radius: 999px; background: var(--elev); color: var(--fg); font: inherit; box-shadow: inset 0 0 0 1px var(--line); }
+.nf-row input::placeholder { color: var(--dim); }
+.nf-row button { padding: .85rem 1.5rem; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 800; cursor: pointer; }
+.nf-row button:hover { background: var(--accent-hi); }
+.nf-h { margin: 0 0 .9rem; font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: var(--dim); }
+.nf-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: .6rem; }
+.nf-card { display: block; padding: .6rem; border-radius: 8px; background: var(--elev); transition: background .2s; }
+.nf-card:hover, .nf-card:focus-visible { background: var(--hover); text-decoration: none; }
+.nf-card .card-cover { margin-bottom: .55rem; }
+.nf-card .card-cover.ph { font-size: 1.8rem; }
+.nf-card .ctitle { font-size: .9rem; }
+.nf-card .csub { font-size: .78rem; }
+.nf-foot { margin: 2.6rem 0 0; color: var(--muted); font-size: .88rem; }
+.nf-foot a { text-decoration: underline; text-underline-offset: 2px; }
+@media (max-width: 480px) { .nf-cards { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); } }
+"""
+
+
+def git_dates() -> dict[str, str]:
+    """Last commit date (YYYY-MM-DD) per repo path, from one git log pass.
+
+    Empty when git is missing or the clone is shallow, in which case callers fall back to today.
+    """
+    try:
+        out = subprocess.run(
+            ["git", "-c", "core.quotePath=false", "log", "--pretty=format:__%cs", "--name-only", "--no-renames"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    dates: dict[str, str] = {}
+    stamp = ""
+    for line in out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("__"):
+            stamp = line[2:]
+        elif stamp and line not in dates:
+            dates[line] = stamp
+    return dates
+
+
+def sitemap_entries(albums: list[Album], tracks: list[Song]) -> list[tuple[str, str]]:
+    """(url, lastmod) for every page. Dates come from git history, not from the build clock."""
     today = datetime.date.today().isoformat()
-    urls = [""] + ["about/"] + [f"{a.slug}/" for a in albums] + [s.url for s in tracks]
+    dates = git_dates()
+
+    def file_date(p: Path | None) -> str | None:
+        if p is None:
+            return None
+        try:
+            return dates.get(p.relative_to(ROOT).as_posix())
+        except ValueError:
+            return None
+
+    build_date = file_date(ROOT / "build.py") or today
+    song_stamp = {s.gi: (file_date(s.lrc_path) or file_date(s.plain_path) or build_date) for s in tracks}
+    album_stamp = {a.slug: max((song_stamp[s.gi] for s in a.songs), default=build_date) for a in albums}
+    site_date = max(build_date, *album_stamp.values())
+
+    entries = [(SITE_URL, site_date), (SITE_URL + "about/", site_date)]
+    entries += [(SITE_URL + f"{a.slug}/", album_stamp[a.slug]) for a in albums]
+    entries += [(SITE_URL + s.url, song_stamp[s.gi]) for s in tracks]
+    return entries
+
+
+def render_404(albums: list[Album]) -> str:
+    """A themed not-found page. GitHub Pages serves it for any missing path, so every link is absolute."""
+    root = urlparse(SITE_URL).path or "/"
+    cards = "".join(
+        f'<a class="nf-card" href="{root}{a.slug}/">{cover_img(a.cover_url, "card-cover")}'
+        f'<span class="ctitle">{esc(a.title)}</span>'
+        f'<span class="csub">{a.year or ""} · {plural(len(a.songs), "song")}</span></a>'
+        for a in albums
+    )
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex, follow">
+<title>Page not found · {esc(SITE_TITLE)}</title>
+<meta name="description" content="This page doesn’t exist. Search the lyrics of {esc(ARTIST)}, or pick an album.">
+<link rel="icon" href="{FAVICON}">
+<link rel="icon" type="image/png" sizes="192x192" href="{root}assets/icons/icon-192.png">
+{THEME_SCRIPT}
+<link rel="stylesheet" href="{root}assets/style.css">
+<style>{NF_STYLE}</style>
+</head>
+<body class="nf-body">
+<main class="nf">
+  <a class="nf-brand" href="{root}"><span class="nf-note" aria-hidden="true">♪</span> {esc(ARTIST)}</a>
+  <p class="nf-code" aria-hidden="true">404</p>
+  <h1>Page not found</h1>
+  <p class="nf-msg">That page doesn’t exist, or it moved. Search the lyrics, or jump straight to an album.</p>
+  <form class="nf-search" action="{root}" method="get" role="search">
+    <label class="nf-l" for="nf-q">Search titles or lyrics</label>
+    <div class="nf-row">
+      <input id="nf-q" name="q" type="search" placeholder="Anef-iyi, tafat, yemma…" autocomplete="off" spellcheck="false">
+      <button type="submit">Search</button>
+    </div>
+  </form>
+  <h2 class="nf-h">Or pick an album</h2>
+  <div class="nf-cards">{cards}</div>
+  <p class="nf-foot"><a href="{root}">Home</a> · <a href="{root}about/">About &amp; stats</a> · <a href="{REPO_URL}">GitHub</a></p>
+</main>
+</body>
+</html>
+"""
+
+
+def write_discovery_files(albums: list[Album], tracks: list[Song]) -> None:
+    """robots.txt, sitemap.xml, a themed 404, the web app manifest, and the offline service worker."""
     write(
         OUT_DIR / "sitemap.xml",
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-        + "".join(f"  <url><loc>{esc(SITE_URL + u)}</loc><lastmod>{today}</lastmod></url>\n" for u in urls)
+        + "".join(f"  <url><loc>{esc(u)}</loc><lastmod>{d}</lastmod></url>\n" for u, d in sitemap_entries(albums, tracks))
         + "</urlset>\n",
     )
-    nf = ('<!doctype html><html lang="kab"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-          '<meta name="robots" content="noindex"><title>Page not found · ' + esc(SITE_TITLE) + '</title>'
-          '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#fff;font:16px/1.5 system-ui,sans-serif;text-align:center;padding:1rem}'
-          'a{display:inline-block;margin-top:1rem;padding:.7rem 1.4rem;border-radius:999px;background:#ee6c3f;color:#140e0b;font-weight:800;text-decoration:none}</style></head>'
-          '<body><main><h1>Page not found</h1><p>This page doesn’t exist, or it moved.</p><a href="' + esc(urlparse(SITE_URL).path or "/") + '">Back to the lyrics</a></main></body></html>')
-    write(OUT_DIR / "404.html", nf)
+    write(OUT_DIR / "404.html", render_404(albums))
     write(OUT_DIR / "robots.txt", f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}sitemap.xml\n")
     write(
         OUT_DIR / "manifest.webmanifest",

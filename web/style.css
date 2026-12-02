@@ -417,6 +417,8 @@ kbd { font: inherit; font-size: .85em; padding: .05rem .4rem; border: 1px solid 
 .trow.is-current.is-playing .eq i { animation-play-state: running; }
 .trow.is-current:hover .eq { display: flex; }
 .ttitle { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the song title is a real link to its page: crawlers and readers both get the name as anchor text */
+.ttitle .tlink:hover, .ttitle .tlink:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
 .tlyr { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--muted); font-size: 1.15rem; opacity: 0; }
 .trow:hover .tlyr, .tlyr:focus-visible, .trow.is-current .tlyr { opacity: 1; }
 .tlyr:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 12%, transparent); text-decoration: none; }
