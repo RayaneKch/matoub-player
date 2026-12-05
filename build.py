@@ -8,6 +8,7 @@ import hashlib
 import html
 import http.server
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -23,10 +24,12 @@ from urllib.parse import quote, urlparse
 # Config
 # --------------------------------------------------------------------------- #
 
-SITE_TITLE = "Matoub Lounès · Lyrics"
+SITE_TITLE = "Matoub Lounès · Player"
 ARTIST = "Matoub Lounès"
 REPO_URL = "https://github.com/RayaneKch/matoub-player"
-SITE_URL = "https://rayanekch.github.io/matoub-player/"  # public address; used for canonical links, sitemap, share previews
+# Public address, used for canonical links, the sitemap and share previews. Hosts that serve the site from
+# somewhere else (e.g. Cloudflare) set the SITE_URL environment variable instead of editing this line.
+SITE_URL = (os.environ.get("SITE_URL") or "https://rayanekch.github.io/matoub-player/").rstrip("/") + "/"
 
 ROOT = Path(__file__).resolve().parent
 PLAIN_DIR = ROOT / "plain lyrics"
