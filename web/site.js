@@ -290,6 +290,81 @@
     P.pos = P.order.indexOf(first);
   }
 
+  /* ---- next-track preload: archive.org is slow to start a stream (a redirect,
+     then a cold node), so warm the HTTP cache in the background with a second,
+     silent <audio>. The next track's metadata loads at once; the full file
+     follows once the current song has a comfortable buffer cushion, so the
+     preload never starves playback. Data-saver / 2g connections stay metadata-only. ---- */
+  const preloadEl = new Audio();
+  let preloadIdx = -1; // track index currently held by preloadEl (-1 = empty)
+  let preloadFull = false; // true once preloadEl is downloading the whole file
+  const conn = navigator.connection || {};
+  const dataSaver = !!conn.saveData || /(^|-)2g$/.test(conn.effectiveType || "");
+
+  function nextIndex() {
+    if (!P.order.length || P.pos < 0 || P.repeat === 2) return -1;
+    let p = P.pos + 1;
+    if (p >= P.order.length) {
+      if (P.repeat !== 1) return -1;
+      p = 0;
+    }
+    const ni = P.order[p];
+    return ni === P.cur ? -1 : ni;
+  }
+
+  function preloadTrack(i, full) {
+    const t = i >= 0 ? TRACKS[i] : null;
+    if (!t || !t.s) {
+      if (preloadIdx !== -1) {
+        preloadEl.pause();
+        preloadEl.removeAttribute("src");
+        preloadEl.load();
+        preloadIdx = -1;
+        preloadFull = false;
+      }
+      return;
+    }
+    if (preloadIdx === i) {
+      if (full && !preloadFull && !dataSaver) {
+        preloadFull = true;
+        preloadEl.preload = "auto";
+        preloadEl.load();
+      }
+      return;
+    }
+    preloadIdx = i;
+    preloadFull = !!full && !dataSaver;
+    preloadEl.preload = preloadFull ? "auto" : "metadata";
+    preloadEl.src = t.s;
+    preloadEl.load();
+  }
+
+  function preloadNext(full) {
+    preloadTrack(nextIndex(), full);
+  }
+
+  // Hovering a track while nothing is playing is a strong "about to play this":
+  // warm it so the click starts instantly. While playing, the next track owns the bandwidth.
+  let hoverIdx = -1;
+  let hoverTimer = 0;
+  document.addEventListener("mouseover", (e) => {
+    if (isPlaying()) return;
+    let i = -1;
+    const row = e.target.closest(".trow[data-i]");
+    const btn = e.target.closest("[data-play-track]");
+    const alb = e.target.closest("[data-play-album]");
+    if (row) i = +row.dataset.i;
+    else if (btn) i = +btn.dataset.playTrack;
+    else if (alb && LIB.albums[+alb.dataset.playAlbum]) i = LIB.albums[+alb.dataset.playAlbum].f;
+    if (i === hoverIdx) return;
+    hoverIdx = i;
+    clearTimeout(hoverTimer);
+    if (i < 0 || i === preloadIdx || !TRACKS[i] || !TRACKS[i].s) return;
+    hoverTimer = setTimeout(() => {
+      if (!isPlaying() && hoverIdx === i) preloadTrack(i, true);
+    }, 180);
+  });
+
   /** Album art click: open the cover image over a blurred background, without playing. */
   function openCoverInPlayer(b) {
     const img = b.querySelector("img");
@@ -344,6 +419,7 @@
       P.mode = "timer";
     }
     renderTrackInfo();
+    preloadNext(false); // warm the following track while this one loads/plays
     emit("track");
   }
 
@@ -356,6 +432,7 @@
       if (P.mode === "audio") P.pending = t;
       else P.timer = { on: false, base: t, at: 0 };
     }
+    preloadTrack(i, true); // cache the cued song so pressing play starts at once
     emit("tick");
   }
 
@@ -497,6 +574,22 @@
     looping = true;
     const step = () => {
       emit("tick");
+      // Keep the next track warm in the background: metadata as soon as the
+      // queue's next song is known, the full file once this song is buffered
+      // well ahead (or past halfway), so playback never stalls for the preload.
+      const ni = nextIndex();
+      if (ni !== preloadIdx) preloadNext(false);
+      else if (ni >= 0 && !preloadFull && !dataSaver) {
+        if (P.mode === "timer") preloadNext(true);
+        else {
+          let ahead = 0;
+          try {
+            const b = audio.buffered;
+            if (b.length) ahead = b.end(b.length - 1) - audio.currentTime;
+          } catch (err) { /* nothing buffered yet */ }
+          if (ahead > 30 || (duration() > 0 && audio.currentTime > duration() * 0.5)) preloadNext(true);
+        }
+      }
       if (P.mode === "timer" && P.timer.on && duration() && now() >= duration()) {
         P.timer = { on: false, base: duration(), at: 0 };
         advance(true);
@@ -527,12 +620,54 @@
 
   /* ---- shell rendering ---- */
   let seeking = false;
+  /* Long titles scroll (marquee) instead of truncating; short ones stay put. */
+  function fitText(elm, text) {
+    if (text === undefined) text = elm.dataset.txt || "";
+    elm.dataset.txt = text;
+    elm.textContent = "";
+    elm.classList.remove("marq");
+    const plain = document.createElement("span");
+    plain.textContent = text;
+    elm.appendChild(plain);
+    if (elm.scrollWidth <= elm.clientWidth + 1) return;
+    const inner = document.createElement("span");
+    inner.className = "marq-in";
+    const one = document.createElement("span");
+    one.textContent = text;
+    const two = document.createElement("span");
+    two.textContent = text;
+    two.setAttribute("aria-hidden", "true");
+    inner.append(one, two);
+    elm.textContent = "";
+    elm.appendChild(inner);
+    elm.classList.add("marq");
+    inner.style.animationDuration = Math.max(5, inner.scrollWidth / 2 / 55).toFixed(1) + "s";
+  }
+  // The bar's own width changes after the first track loads (the lyrics button
+  // appears on phones), so re-measure whenever the track column resizes; a
+  // window resize alone is not enough. Guarded on the track column (not the
+  // text box) so re-fitting cannot change the width it measures.
+  let fitW = 0;
+  function refit() {
+    const box = el.title.closest(".np-track");
+    if (!box || el.title.dataset.txt === undefined) return;
+    if (box.clientWidth === fitW) return;
+    fitW = box.clientWidth;
+    fitText(el.title);
+    fitText(el.album);
+  }
+  let fitTimer = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(refit, 150);
+  });
+  if (window.ResizeObserver) new ResizeObserver(refit).observe(el.title.closest(".np-track"));
   function renderTrackInfo() {
     const t = P.cur >= 0 ? TRACKS[P.cur] : null;
     if (!t) return;
     const a = LIB.albums[t.a];
-    el.title.textContent = t.t;
-    el.album.textContent = a.t + (a.y ? " · " + a.y : "");
+    fitText(el.title, t.t);
+    fitText(el.album, a.t + (a.y ? " · " + a.y : ""));
     el.lyrics.href = trackUrl(P.cur);
     el.lyrics.hidden = false;
     el.lyrics.removeAttribute("aria-disabled");

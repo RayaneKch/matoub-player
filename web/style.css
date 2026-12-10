@@ -537,6 +537,13 @@ body[data-state="playing"] .playbtn .i-pause { display: inline-block; }
 .volbtn[aria-pressed="true"] { color: var(--accent-text, var(--accent-hi)); }
 #np-vol { width: 96px; }
 .np-loading #np-title::after { content: " …"; color: var(--muted); }
+.np-loading #np-title.marq::after { content: none; }
+/* scrolling text for titles/albums that overflow the player bar */
+.marq-in { display: inline-flex; white-space: nowrap; will-change: transform; animation: marq-scroll linear infinite; }
+.marq-in > span { padding-right: 2.5rem; }
+@keyframes marq-scroll { 0%, 12% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+.np-track:hover .marq-in { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .marq-in { animation: none !important; } }
 
 /* album art opened: image over a blurred background */
 #cover-view {
@@ -728,7 +735,10 @@ body.lyrics-full #song .line.active { box-shadow: none; }
 @media (max-width: 820px) {
   .qpanel { left: 0; right: 0; width: 100%; top: 14vh; bottom: 0; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
   .app { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
-  .np { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "track lyr ctrls" "seek queue sleep"; gap: .1rem .25rem; }
+  .np { grid-template-columns: minmax(0, 1fr) auto auto auto auto; grid-template-areas: "track ctrls lyr queue sleep" "seek seek seek seek seek"; gap: .1rem .2rem; }
+  .np-track { gap: .5rem; }
+  .np .ibtn { width: 36px; height: 36px; flex: none; }
+  .np .playbtn { width: 42px; height: 42px; }
   .np-right { display: contents; }
   #np-lyrics { grid-area: lyr; }
   #np-queue { grid-area: queue; }
@@ -981,6 +991,7 @@ html.tv body.drawer-open .side { background: var(--bg); padding: .8rem; gap: .8r
 /* 7. home title scale on phones */
 .hero .big { font-size: clamp(2.4rem, 8vw, 4.6rem); }
 @media (max-width: 700px) {
-  #np-lyrics[aria-disabled="true"] { display: none; }
+  /* keep the slot (not display:none) so the title keeps its width and the icons don't jump when a track loads */
+  #np-lyrics[aria-disabled="true"] { visibility: hidden; }
   .card-cover { margin-bottom: .6rem; }
 }

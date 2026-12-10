@@ -19,6 +19,7 @@ No framework, no dependencies, no backend. A single Python script turns the lyri
 
 ### Player
 - Persistent player bar: play/pause, previous/next, seek, volume, shuffle and repeat (off / all / one).
+- **Next-track preload**: the following song is warmed in the background — its metadata at once, the full file once the current song has a healthy buffer — so track changes start instantly despite archive.org's slow cold streams. Data-saver and 2G connections preload metadata only. Hovering a track while nothing plays warms that track too, so the click starts at once.
 - Click the volume icon (or press `M`) to mute; nudging the volume slider up unmutes again.
 - Navigation never interrupts playback; pages swap in place while the music keeps playing.
 - **Queue panel** with *play next*, *add to queue*, drag-to-reorder and remove.

@@ -507,7 +507,7 @@ def layout(
 <div class="app">
   <aside class="side" aria-label="Library">
     <nav class="panel nav">
-      <a class="brand" href="{home_href}"><span class="logo" aria-hidden="true">♪</span> {esc(ARTIST)}</a>
+      <a class="brand" href="{home_href}"><span class="logo" aria-hidden="true"></span> {esc(ARTIST)}</a>
       <a class="navlink" href="{home_href}" data-nav="home">{ic("home")}<span>Home</span></a>
       <button class="navlink" type="button" data-focus-search>{ic("search")}<span>Search</span></button>
       <a class="navlink" href="{root}about/" data-nav="about">{ic("info")}<span>About &amp; stats</span></a>
@@ -519,7 +519,7 @@ def layout(
   </aside>
   <div class="main panel">
     <header class="top">
-      <a class="brand brand-m" href="{home_href}" aria-label="{esc(ARTIST)} — home"><span class="logo" aria-hidden="true">♪</span></a>
+      <a class="brand brand-m" href="{home_href}" aria-label="{esc(ARTIST)} — home"><span class="logo" aria-hidden="true"></span></a>
       <form class="gsearch" role="search" onsubmit="return false">
         {ic("search")}
         <input id="q" type="search" placeholder="Search titles or lyrics…" aria-label="Search titles or lyrics" autocomplete="off" spellcheck="false">
@@ -1145,7 +1145,7 @@ def render_404(albums: list[Album]) -> str:
 </head>
 <body class="nf-body">
 <main class="nf">
-  <a class="nf-brand" href="{root}"><span class="nf-note" aria-hidden="true">♪</span> {esc(ARTIST)}</a>
+  <a class="nf-brand" href="{root}"><span class="nf-note" aria-hidden="true"></span> {esc(ARTIST)}</a>
   <p class="nf-code" aria-hidden="true">404</p>
   <h1>Page not found</h1>
   <p class="nf-msg">That page doesn’t exist, or it moved. Search the lyrics, or jump straight to an album.</p>
