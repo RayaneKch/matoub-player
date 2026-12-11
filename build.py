@@ -11,9 +11,11 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import unicodedata
+import urllib.request
 import webbrowser
 import zipfile
 from dataclasses import dataclass, field
@@ -37,6 +39,7 @@ SYNCED_DIR = ROOT / "synced lyrics"
 WEB_DIR = ROOT / "web"
 LINKS_FILE = ROOT / "links.json"
 AUDIO_FILES = (ROOT / "audio.json", ROOT / "audio-manual.json")
+NODES_FILE = ROOT / "archive-nodes.json"  # archive.org item -> the storage node that serves its files
 TRACK_ORDER_FILE = ROOT / "track-order.json"  # song order per album (wins over audio.json)
 OUT_DIR = ROOT / "site"
 ALL_ZIP = "matoub-lounes-lyrics.zip"  # every lyric (.txt + .lrc), built into site/
@@ -133,6 +136,7 @@ class Song:
     lrc_tags: dict[str, str] = field(default_factory=dict)
     lrc_lines: list[tuple[float, str]] = field(default_factory=list)
     audio_url: str | None = None
+    node: dict[str, str] | None = None  # {"server", "dir"} of the archive.org node holding the audio
     length: int | None = None  # seconds, for tracks with no .lrc to carry [length:]
     album: "Album | None" = None
     gi: int = -1  # global track index (position in assets/tracks.js)
@@ -150,6 +154,18 @@ class Song:
     @property
     def url(self) -> str:
         return f"{self.album.slug}/{self.slug}/"
+
+    @property
+    def src(self) -> str | None:
+        """Playable URL. archive.org's /download/ address answers with a 302 to the node that
+        actually holds the file, after doing an item lookup; linking to that node directly skips
+        both, which is worth 1-2 s per track. Without a node we keep the canonical address."""
+        if not self.audio_url:
+            return None
+        if not self.node:
+            return self.audio_url
+        tail = self.audio_url.split("/download/", 1)[-1]  # "<item>/<file>"
+        return f"https://{self.node['server']}{self.node['dir']}/{tail.split('/', 1)[-1]}"
 
     @property
     def duration(self) -> float:
@@ -178,6 +194,62 @@ def order_key(*parts: str) -> str:
 def archive_item(url: str | None) -> str | None:
     m = re.match(r"https://archive\.org/download/([^/]+)/", url or "")
     return m.group(1) if m else None
+
+
+def ssl_context() -> ssl.SSLContext:
+    """Some Windows installs carry a root CA that OpenSSL's strict profile rejects ("Basic
+    Constraints of CA cert not marked critical"). The chain and hostname are still verified;
+    only the strict extension profile is relaxed, so a metadata lookup can't fail on that."""
+    ctx = ssl.create_default_context()
+    ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return ctx
+
+
+def load_nodes() -> dict[str, dict[str, str]]:
+    """Item id -> {"server", "dir"}, cached on disk so a normal build makes no network calls."""
+    try:
+        data = json.loads(NODES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, dict) and v.get("server") and v.get("dir")}
+
+
+def resolve_node(item: str, cache: dict[str, dict[str, str]]) -> dict[str, str] | None:
+    """Ask archive.org where this item lives. Offline or unknown item -> None (caller keeps the
+    canonical URL), so a build never fails just because the metadata API is unreachable."""
+    if item in cache:
+        return cache[item]
+    try:
+        req = urllib.request.Request(
+            f"https://archive.org/metadata/{item}",
+            headers={"User-Agent": f"{REPO_URL} build"},
+        )
+        with urllib.request.urlopen(req, timeout=20, context=ssl_context()) as r:
+            meta = json.load(r)
+    except (OSError, ValueError):
+        return None
+    server, folder = meta.get("server"), meta.get("dir")
+    if not server or not folder:
+        return None
+    node = {"server": str(server), "dir": str(folder)}
+    cache[item] = node
+    return node
+
+
+def attach_nodes(albums: list[Album]) -> None:
+    """Point every song at the node that serves it, and remember what we learned for next time."""
+    cache = load_nodes()
+    before = dict(cache)
+    for album in albums:
+        for song in album.songs:
+            item = archive_item(song.audio_url)
+            if item:
+                song.node = resolve_node(item, cache)
+    if cache != before:
+        NODES_FILE.write_text(
+            json.dumps(dict(sorted(cache.items())), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        print(f"updated {NODES_FILE.name}: {len(cache)} archive.org items")
 
 
 def collect(warnings: list[str], audio: dict) -> list[Album]:
@@ -450,6 +522,7 @@ def layout(
     path: str = "",  # page address relative to the site root, e.g. "about/" or "album/song/"
     image: str = "",
     jsonld: dict | None = None,
+    node_host: str = "",  # archive.org node serving this page's audio, preconnected below
 ) -> str:
     page_title = SITE_TITLE if home else f"{title} · {SITE_TITLE}"
     desc = description or SITE_TITLE
@@ -461,6 +534,19 @@ def layout(
         else ""
     )
     home_href = root or "./"
+    # Opening a connection to the node that serves this page's audio costs ~0.3-0.5 s at click
+    # time; start it while the page is still rendering instead.
+    node_links = (
+        "\n".join(
+            [
+                f'<link rel="preconnect" href="https://{esc(node_host)}">',
+                f'<link rel="preconnect" href="https://{esc(node_host)}" crossorigin>',
+                f'<link rel="dns-prefetch" href="https://{esc(node_host)}">',
+            ]
+        )
+        if node_host
+        else ""
+    )
     lib = "".join(
         f'<a class="libitem" href="{root}{a.slug}/" data-slug="{a.slug}">{cover_img(a.cover_url, "libcover")}'
         f'<span class="libtext"><span class="libtitle">{esc(a.title)}</span>'
@@ -489,6 +575,7 @@ def layout(
 <meta name="twitter:image" content="{esc(og_image)}">
 <link rel="preconnect" href="https://archive.org" crossorigin>
 <link rel="dns-prefetch" href="https://archive.org">
+{node_links}
 <link rel="icon" href="{FAVICON}">
 <link rel="icon" type="image/png" sizes="192x192" href="{root}assets/icons/icon-192.png">
 <link rel="apple-touch-icon" href="{root}assets/icons/apple-touch-icon.png">
@@ -793,6 +880,7 @@ def render_album(album: Album) -> str:
         description=f"{album.title}"
         + (f" ({album.year})" if album.year else "")
         + f": lyrics of all {len(album.songs)} songs by {ARTIST}, with synced lyrics and streaming.",
+        node_host=album.songs[0].node["server"] if album.songs and album.songs[0].node else "",
         jsonld={
             "@context": "https://schema.org",
             "@graph": [
@@ -936,6 +1024,7 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
         + f" by {ARTIST}, from the album {album.title}"
         + (f" ({album.year})" if album.year else "")
         + (". Instrumental track." if not song.has_lyrics else (f". Starts: {first_line}" if first_line else ".")),
+        node_host=song.node["server"] if song.node else "",
         jsonld={
             "@context": "https://schema.org",
             "@graph": [
@@ -1271,6 +1360,7 @@ def build() -> int:
     warnings: list[str] = []
     audio = load_audio(warnings)
     albums = collect(warnings, audio)
+    attach_nodes(albums)
     links = load_links(warnings)
 
     # global numbering: the player queue and search index refer to songs by this number
@@ -1306,7 +1396,7 @@ def build() -> int:
             for a in albums
         ],
         "tracks": [
-            {"t": s.title, "a": s.album.index, "p": s.url, "s": s.audio_url or "", "d": round(s.duration), "v": volume_label(s.volume) if s.volume else ""}
+            {"t": s.title, "a": s.album.index, "p": s.url, "s": s.src or "", "d": round(s.duration), "v": volume_label(s.volume) if s.volume else ""}
             for s in tracks
         ],
     }

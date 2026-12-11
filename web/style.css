@@ -536,8 +536,26 @@ body[data-state="playing"] .playbtn .i-pause { display: inline-block; }
 .volbtn[aria-pressed="true"] .i-muted { display: inline-block; }
 .volbtn[aria-pressed="true"] { color: var(--accent-text, var(--accent-hi)); }
 #np-vol { width: 96px; }
-.np-loading #np-title::after { content: " …"; color: var(--muted); }
-.np-loading #np-title.marq::after { content: none; }
+/* archive.org streams can take a while to start: show that the song is loading
+   instead of looking frozen (spinner in the play button, breathing seek bar) */
+@keyframes np-spin { to { transform: rotate(1turn); } }
+@keyframes np-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+body.np-buffering .playbtn, body.np-buffering .playbig { position: relative; }
+body.np-buffering .playbtn .ic, body.np-buffering .playbig .ic { visibility: hidden; }
+body.np-buffering .playbtn::after, body.np-buffering .playbig::after {
+  content: ""; position: absolute; inset: 23%; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor; border-right-color: currentColor;
+  animation: np-spin .75s linear infinite;
+}
+body.np-buffering .np-seek .range { animation: np-breathe 1.4s ease-in-out infinite; }
+body.np-buffering #np-title::after { content: " …"; color: var(--muted); }
+body.np-buffering #np-title.marq::after { content: none; }
+@media (prefers-reduced-motion: reduce) {
+  /* a spinning ring at 1turn/0.001s is worse than no motion: hold a still ring */
+  body.np-buffering .playbtn::after, body.np-buffering .playbig::after { animation: none; }
+  body.np-buffering .np-seek .range { animation: none; }
+}
 /* scrolling text for titles/albums that overflow the player bar */
 .marq-in { display: inline-flex; white-space: nowrap; will-change: transform; animation: marq-scroll linear infinite; }
 .marq-in > span { padding-right: 2.5rem; }

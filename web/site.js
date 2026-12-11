@@ -250,6 +250,7 @@
     offset: 0, // lyric time = playback time + offset
     ended: false,
     pending: 0, // position to jump to once the audio has loaded (resume, shared links)
+    retried: false, // this track already fell back to the canonical archive.org address once
     sleep: null, // { at: ms timestamp } or { eos: true } (stop after this song)
   };
   let restoring = false; // true while a saved/shared song is cued without playing it
@@ -290,11 +291,10 @@
     P.pos = P.order.indexOf(first);
   }
 
-  /* ---- next-track preload: archive.org is slow to start a stream (a redirect,
-     then a cold node), so warm the HTTP cache in the background with a second,
-     silent <audio>. The next track's metadata loads at once; the full file
-     follows once the current song has a comfortable buffer cushion, so the
-     preload never starves playback. Data-saver / 2g connections stay metadata-only. ---- */
+  /* ---- next-track preload: archive.org is slow to start a stream (a cold node that has to wake
+     up), so warm the HTTP cache in the background with a second, silent <audio>. The next track's
+     metadata loads at once; the full file follows once the current song has a comfortable buffer
+     cushion, so the preload never starves playback. Data-saver / 2g connections stay metadata-only. ---- */
   const preloadEl = new Audio();
   let preloadIdx = -1; // track index currently held by preloadEl (-1 = empty)
   let preloadFull = false; // true once preloadEl is downloading the whole file
@@ -342,6 +342,24 @@
   function preloadNext(full) {
     preloadTrack(nextIndex(), full);
   }
+
+  /* Warm the first track of this page (an album's first song, or the song the page is about) as
+     soon as the page is idle: the archive.org node is cold until something asks it for bytes, and
+     that wait is most of the delay between clicking a track and hearing it. Same silent element as
+     the next-track preload, so the bytes land in the media cache the player reads from. Data saver
+     and 2g connections get nothing. */
+  let warmed = false;
+  function warmFirstTrack() {
+    if (warmed || dataSaver || P.cur >= 0 || isPlaying()) return;
+    const row = document.querySelector(".trow[data-i]");
+    const songEl = document.getElementById("song");
+    const i = row ? +row.dataset.i : songEl && songEl.dataset.i !== undefined ? +songEl.dataset.i : -1;
+    if (i < 0 || !TRACKS[i] || !TRACKS[i].s) return;
+    warmed = true;
+    preloadTrack(i, true);
+  }
+  const whenIdle = window.requestIdleCallback || ((fn) => setTimeout(fn, 900));
+  window.addEventListener("load", () => whenIdle(warmFirstTrack, { timeout: 2500 }));
 
   // Hovering a track while nothing is playing is a strong "about to play this":
   // warm it so the click starts instantly. While playing, the next track owns the bandwidth.
@@ -407,6 +425,7 @@
     P.ended = false;
     P.offset = 0;
     P.pending = 0;
+    P.retried = false;
     P.timer = { on: false, base: 0, at: 0 };
     const t = TRACKS[i];
     if (t.s) {
@@ -436,10 +455,27 @@
     emit("tick");
   }
 
+  /* archive.org streams take a while to start; show that the song is loading
+     rather than looking frozen (spinner in the play button, breathing seek bar).
+     Delayed a beat so a track that starts instantly doesn't flash a spinner. */
+  let loadTimer = 0;
+  function setLoading(on) {
+    clearTimeout(loadTimer);
+    if (!on) {
+      document.body.classList.remove("np-buffering");
+      if (el.play) el.play.removeAttribute("aria-busy");
+      return;
+    }
+    loadTimer = setTimeout(() => {
+      document.body.classList.add("np-buffering");
+      if (el.play) el.play.setAttribute("aria-busy", "true");
+    }, 180);
+  }
+
   function start(at) {
     if (P.mode === "audio") {
       if (at) audio.currentTime = at;
-      el.np.classList.add("np-loading");
+      setLoading(true);
       audio.play().catch(onAudioError);
     } else {
       P.timer = { on: true, base: at || 0, at: performance.now() };
@@ -448,13 +484,34 @@
     emit("state");
   }
 
+  /* Track URLs point straight at the archive.org node holding the file; its /download/ address
+     only redirects there after an item lookup, which costs 1-2 s on every track. Nodes do move
+     occasionally, so a media error gets one retry through the canonical address. */
+  function canonicalUrl(u) {
+    const i = u.indexOf("/items/");
+    return i < 0 ? null : "https://archive.org/download/" + u.slice(i + 7);
+  }
+
   function onAudioError(err) {
     if (err && err.name === "AbortError") return; // a newer load replaced this one
     if (err && err.name === "NotAllowedError") {
+      setLoading(false); // nothing is loading: the browser refused to start
       emit("state");
       return;
     }
-    el.np.classList.remove("np-loading");
+    if (P.mode === "audio" && P.cur >= 0 && !P.retried) {
+      const alt = canonicalUrl(TRACKS[P.cur].s || "");
+      if (alt) {
+        P.retried = true;
+        const at = audio.currentTime || P.pending || 0;
+        audio.src = alt;
+        P.pending = at;
+        setLoading(true);
+        audio.play().catch(onAudioError);
+        return;
+      }
+    }
+    setLoading(false);
     if (P.mode === "audio" && P.cur >= 0) {
       toast("Couldn't load the audio for this song. Using a timer so the lyrics still scroll.");
       const at = audio.currentTime || 0;
@@ -548,9 +605,9 @@
     start();
   }
 
-  audio.addEventListener("playing", () => { el.np.classList.remove("np-loading"); emit("state"); });
-  audio.addEventListener("waiting", () => el.np.classList.add("np-loading"));
-  audio.addEventListener("pause", () => emit("state"));
+  audio.addEventListener("playing", () => { setLoading(false); emit("state"); });
+  audio.addEventListener("waiting", () => setLoading(true));
+  audio.addEventListener("pause", () => { setLoading(false); emit("state"); });
   audio.addEventListener("loadedmetadata", () => {
     if (P.pending) {
       try { audio.currentTime = P.pending; } catch (e) { /* not seekable yet */ }
@@ -563,6 +620,7 @@
   audio.addEventListener("timeupdate", () => emit("tick"));
   audio.addEventListener("error", () => { if (audio.getAttribute("src")) onAudioError(audio.error); });
   audio.addEventListener("ended", () => {
+    setLoading(false);
     if (P.mode === "audio") advance(true);
     emit("state");
   });
