@@ -251,7 +251,6 @@
     ended: false,
     pending: 0, // position to jump to once the audio has loaded (resume, shared links)
     retried: false, // this track already fell back to the canonical archive.org address once
-    sleep: null, // { at: ms timestamp } or { eos: true } (stop after this song)
   };
   let restoring = false; // true while a saved/shared song is cued without playing it
 
@@ -562,14 +561,6 @@
 
   function advance(auto) {
     if (!P.order.length) return;
-    if (auto && P.sleep && P.sleep.eos) {
-      P.sleep = null;
-      if (P.mode === "timer") P.timer = { on: false, base: 0, at: 0 };
-      renderSleep();
-      toast("Sleep timer: stopped after this song.");
-      emit("state");
-      return;
-    }
     if (auto && P.repeat === 2) {
       seek(0);
       if (P.mode === "audio") audio.play().catch(onAudioError);
@@ -1509,65 +1500,6 @@
   }
 
   /* ================================================================== *
-   * Sleep timer: pause after N minutes (fades out) or after this song
-   * ================================================================== */
-  const sleepBtn = $("np-sleep");
-  const sleepMenu = $("sleepmenu");
-  const sleepLeft = $("np-sleep-left");
-
-  function renderSleep() {
-    const active = !!P.sleep;
-    sleepBtn.setAttribute("aria-pressed", String(active));
-    sleepLeft.hidden = !active;
-    if (!active) { sleepBtn.title = "Sleep timer"; return; }
-    const label = P.sleep.eos ? "end" : Math.max(1, Math.ceil((P.sleep.at - Date.now()) / 60000)) + "m";
-    sleepLeft.textContent = label;
-    sleepBtn.title = P.sleep.eos ? "Sleep timer: stops after this song" : "Sleep timer: " + label + " left";
-  }
-  function setSleep(v) {
-    if (v === "off") { P.sleep = null; toast("Sleep timer is off."); }
-    else if (v === "end") { P.sleep = { eos: true }; toast("Playback will stop after this song."); }
-    else { P.sleep = { at: Date.now() + Number(v) * 60000 }; toast("Playback will stop in " + v + " minutes."); }
-    sleepMenu.hidden = true;
-    renderSleep();
-  }
-  function fadeOutAndPause() {
-    if (!isPlaying()) return;
-    const v0 = audio.volume;
-    let n = 0;
-    const id = setInterval(() => {
-      n++;
-      audio.volume = Math.max(0, v0 * (1 - n / 20));
-      if (n >= 20) {
-        clearInterval(id);
-        if (isPlaying()) toggle();
-        audio.volume = v0;
-        toast("Sleep timer: paused.");
-      }
-    }, 150);
-  }
-  setInterval(() => {
-    if (!P.sleep || !P.sleep.at) return;
-    if (P.sleep.at - Date.now() <= 0) { P.sleep = null; fadeOutAndPause(); }
-    renderSleep();
-  }, 1000);
-  sleepBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (!sleepMenu.hidden) { sleepMenu.hidden = true; return; }
-    const r = sleepBtn.getBoundingClientRect();
-    sleepMenu.hidden = false;
-    sleepMenu.style.right = Math.max(8, window.innerWidth - r.right) + "px";
-    sleepMenu.style.bottom = window.innerHeight - r.top + 8 + "px";
-  });
-  sleepMenu.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-sleep]");
-    if (b) setSleep(b.dataset.sleep);
-  });
-  document.addEventListener("click", (e) => {
-    if (!sleepMenu.hidden && !e.target.closest("#sleepmenu, #np-sleep")) sleepMenu.hidden = true;
-  });
-
-  /* ================================================================== *
    * Help dialog, lyrics text size, fullscreen lyrics
    * ================================================================== */
   const helpEl = $("help");
@@ -1755,7 +1687,6 @@
     if (!osk.hidden) return osk;
     if (!helpEl.hidden) return helpEl;
     if (!sheet.hidden) return sheet;
-    if (!sleepMenu.hidden) return sleepMenu;
     if (!qEl.hidden) return qEl;
     if (drawerOpen()) return document.querySelector(".side");
     return document;
@@ -1826,7 +1757,6 @@
     else if (!sheet.hidden) closeSheet();
     else if (!helpEl.hidden) setHelpOpen(false);
     else if (document.body.classList.contains("lyrics-full")) setFullLyrics(false);
-    else if (!sleepMenu.hidden) sleepMenu.hidden = true;
     else if (!qEl.hidden) setQueueOpen(false);
     else if (drawerOpen()) setDrawer(false);
     else history.back();
@@ -1853,7 +1783,7 @@
       if (sc) { e.preventDefault(); sc.scrollBy({ top: (dn ? 1 : -1) * sc.clientHeight * 0.8 }); }
       return;
     }
-    const full = bodyEl.classList.contains("lyrics-full") && sheet.hidden && helpEl.hidden && qEl.hidden && sleepMenu.hidden && osk.hidden;
+    const full = bodyEl.classList.contains("lyrics-full") && sheet.hidden && helpEl.hidden && qEl.hidden && osk.hidden;
     if (full && e.key === "Enter") { e.preventDefault(); e.stopImmediatePropagation(); toggle(); return; }
     if (e.keyCode === 461 || e.keyCode === 10009 || e.key === "BrowserBack" || e.key === "GoBack" || (e.key === "Backspace" && !typing)) {
       e.preventDefault(); goBack(); return;
@@ -1912,15 +1842,15 @@
   nv.innerHTML =
     '<div class="nv-grab"><button class="ibtn" type="button" id="nv-close" aria-label="Close now playing">' + icon("chevron") + '</button><span>Now playing</span><span class="nv-sp"></span></div>' +
     '<div class="nv-art" id="nv-art" aria-hidden="true"></div>' +
-    '<div class="nv-meta"><h2 id="nv-title"></h2><p id="nv-album"></p></div>' +
     '<div class="nv-lyr" id="nv-lyr" hidden><p class="nv-prev"></p><p class="nv-cur"></p><p class="nv-next"></p></div>' +
+    '<div class="nv-meta"><h2 id="nv-title"></h2><p id="nv-album"></p></div>' +
     '<div class="nv-seek"><span class="time" id="nv-cur">0:00</span><input class="range" id="nv-range" type="range" min="0" max="100" step="0.1" value="0" aria-label="Position"><span class="time" id="nv-dur">0:00</span></div>' +
     '<div class="nv-ctrls"><button class="ibtn" type="button" id="nv-shuffle" aria-label="Shuffle" aria-pressed="false">' + icon("shuffle") + '</button>' +
     '<button class="ibtn big" type="button" id="nv-prev" aria-label="Previous">' + icon("prev") + '</button>' +
     '<button class="playbtn" type="button" id="nv-play" aria-label="Play/pause">' + icon("play", "ic i-play") + icon("pause", "ic i-pause") + '</button>' +
     '<button class="ibtn big" type="button" id="nv-next" aria-label="Next">' + icon("next") + '</button>' +
     '<button class="ibtn" type="button" id="nv-repeat" aria-label="Repeat" aria-pressed="false">' + icon("repeat") + '</button></div>' +
-    '<div class="nv-more"><a class="toolbtn" id="nv-lyrics" href="#">' + icon("lyrics") + ' Lyrics</a><button class="toolbtn" type="button" id="nv-queue">' + icon("queue") + ' Queue</button><button class="toolbtn" type="button" id="nv-sleep">' + icon("moon") + ' Sleep</button></div>';
+    '<div class="nv-more"><a class="toolbtn" id="nv-lyrics" href="#" aria-label="Lyrics" title="Lyrics">' + icon("lyrics") + '</a><button class="toolbtn" type="button" id="nv-queue" aria-label="Queue" title="Queue">' + icon("queue") + '</button></div>';
   document.body.appendChild(nv);
   const nvq = (sel) => nv.querySelector(sel);
   const phone = () => window.matchMedia("(max-width: 820px)").matches;
@@ -1991,7 +1921,6 @@
   nvq("#nv-repeat").addEventListener("click", () => { el.repeat.click(); renderNv(); });
   nvq("#nv-lyrics").addEventListener("click", closeNow);
   nvq("#nv-queue").addEventListener("click", () => { closeNow(); setQueueOpen(true); });
-  nvq("#nv-sleep").addEventListener("click", () => { closeNow(); $("np-sleep").click(); });
   const nvRange = $("nv-range");
   nvRange.addEventListener("input", () => { nvState.drag = true; $("nv-cur").textContent = fmt(parseFloat(nvRange.value)); nvRange.style.setProperty("--p", (nvRange.value / (nvRange.max || 1)) * 100 + "%"); });
   nvRange.addEventListener("change", () => { nvState.drag = false; seek(parseFloat(nvRange.value)); });
@@ -2242,7 +2171,6 @@
     } else if (e.key === "Escape") {
       if (!helpEl.hidden) setHelpOpen(false);
       else if (document.body.classList.contains("lyrics-full")) setFullLyrics(false);
-      else if (!sleepMenu.hidden) sleepMenu.hidden = true;
       else if (!qEl.hidden) setQueueOpen(false);
     } else if (!e.shiftKey) {
       const k = e.key.toLowerCase();

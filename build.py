@@ -654,7 +654,6 @@ def layout(
     <div class="np-right">
       <a class="ibtn" id="np-lyrics" href="{home_href}" aria-label="Lyrics" title="Lyrics (L)" aria-disabled="true">{ic("lyrics")}</a>
       <button class="ibtn" id="np-queue" type="button" aria-label="Queue" aria-pressed="false" title="Queue (Q)">{ic("queue")}</button>
-      <button class="ibtn" id="np-sleep" type="button" aria-label="Sleep timer" aria-pressed="false" title="Sleep timer">{ic("moon")}<span id="np-sleep-left" class="sleepleft" hidden></span></button>
       <span class="vol"><button class="volbtn" id="np-mute" type="button" aria-label="Mute" aria-pressed="false" title="Mute (M)">{ic("volume", "ic i-vol")}{ic("volume-off", "ic i-muted")}</button><input class="range" id="np-vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume"></span>
     </div>
   </footer>
@@ -663,15 +662,6 @@ def layout(
   <header class="qhead"><div><h2>Queue</h2><p class="qsum" id="queue-sum"></p></div><button class="ibtn" type="button" id="queue-close" aria-label="Close queue">{ic("close")}</button></header>
   <div id="queue-body" class="qbody"></div>
 </aside>
-<div id="sleepmenu" class="menu" role="menu" aria-label="Sleep timer" hidden>
-  <p class="menuhead">Stop playing in…</p>
-  <button type="button" role="menuitem" data-sleep="15">15 minutes</button>
-  <button type="button" role="menuitem" data-sleep="30">30 minutes</button>
-  <button type="button" role="menuitem" data-sleep="45">45 minutes</button>
-  <button type="button" role="menuitem" data-sleep="60">1 hour</button>
-  <button type="button" role="menuitem" data-sleep="end">End of this song</button>
-  <button type="button" role="menuitem" data-sleep="off" class="off">Turn off</button>
-</div>
 <div id="help" class="modal" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
   <div class="modalbox">
     <header class="qhead"><h2 id="help-title">Keyboard shortcuts</h2><button class="ibtn" type="button" id="help-close" aria-label="Close">{ic("close")}</button></header>
