@@ -1245,13 +1245,34 @@ def render_404(albums: list[Album]) -> str:
 """
 
 
+def urlset(entries: list[tuple[str, str]], with_lastmod: bool = True) -> str:
+    """A sitemaps.org <urlset> document."""
+    body = "".join(
+        f"  <url><loc>{esc(u)}</loc>" + (f"<lastmod>{d}</lastmod>" if with_lastmod else "") + "</url>\n"
+        for u, d in entries
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + body
+        + "</urlset>\n"
+    )
+
+
 def write_discovery_files(albums: list[Album], tracks: list[Song]) -> None:
     """robots.txt, sitemap.xml, a themed 404, the web app manifest, and the offline service worker."""
+    entries = sitemap_entries(albums, tracks)
+    write(OUT_DIR / "sitemap.xml", urlset(entries))
+
+    # TEMPORARY: the same pages in other sitemap shapes, to find out what Search Console can read.
+    # One file per hypothesis (size, lastmod, XML vs plain text, index of the existing file).
+    write(OUT_DIR / "sitemap-min.xml", urlset(entries[:1], with_lastmod=False))
+    write(OUT_DIR / "sitemap-nolastmod.xml", urlset(entries, with_lastmod=False))
+    write(OUT_DIR / "sitemap.txt", "".join(f"{u}\n" for u, _ in entries))
     write(
-        OUT_DIR / "sitemap.xml",
-        '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-        + "".join(f"  <url><loc>{esc(u)}</loc><lastmod>{d}</lastmod></url>\n" for u, d in sitemap_entries(albums, tracks))
-        + "</urlset>\n",
+        OUT_DIR / "sitemap_index.xml",
+        '<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"  <sitemap><loc>{esc(SITE_URL)}sitemap.xml</loc></sitemap>\n"
+        "</sitemapindex>\n",
     )
     write(OUT_DIR / "404.html", render_404(albums))
     write(OUT_DIR / "robots.txt", f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}sitemap.xml\n")
