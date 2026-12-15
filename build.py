@@ -559,6 +559,7 @@ def layout(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
+<meta name="google-site-verification" content="4Z8bVBs1elpybxMiFd3psLESMsVLgGdmqdmrdn-B2t4">
 <meta name="google-site-verification" content="iSqxe_Cj5_KVS7Y8kWeyY7ICPu15Wor3zKrHpbUdqVA">
 <title>{esc(page_title)}</title>
 <meta name="description" content="{esc(desc)}">
