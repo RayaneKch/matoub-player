@@ -1,5 +1,7 @@
 (() => {
   "use strict";
+  const LANG = document.documentElement.lang === "en" ? "en" : "fr";
+  const tr = (fr, en) => (LANG === "en" ? en : fr);
 
   const $ = (id) => document.getElementById(id);
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -33,7 +35,7 @@
       const meta = document.querySelector('meta[name="theme-color"]');
       if (meta && o) meta.setAttribute("content", o.dataset.color || "#000000");
       opts.forEach((x) => x.setAttribute("aria-selected", String(x === o)));
-      if (btnLabel) btnLabel.textContent = o.dataset.name || "Theme";
+      if (btnLabel) btnLabel.textContent = o.dataset.name || tr("Thème", "Theme");
       if (btnSwatch) {
         btnSwatch.style.setProperty("--sw-bg", o.dataset.color || "#000");
         btnSwatch.style.setProperty("--sw-accent", o.dataset.accent || "#ee6c3f");
@@ -103,8 +105,11 @@
   const TRACKS = LIB.tracks;
   // Absolute path of the site root, e.g. "/" locally or "/matoub-lyrics/" on GitHub Pages.
   const ROOT = new URL(document.documentElement.dataset.root || "./", location.href).pathname;
-  const trackUrl = (i) => ROOT + TRACKS[i].p;
-  const albumUrl = (ai) => ROOT + LIB.albums[ai].p;
+  // The language tree this page lives in ("/" for French, "en/" for English): in-site links stay inside it.
+  const BASE = document.documentElement.dataset.base || "";
+  const SITE = ROOT + BASE;
+  const trackUrl = (i) => SITE + TRACKS[i].p;
+  const albumUrl = (ai) => SITE + LIB.albums[ai].p;
   const albumTracks = (ai) => {
     const a = LIB.albums[ai];
     return Array.from({ length: a.n }, (_, k) => a.f + k);
@@ -130,10 +135,10 @@
     try {
       if (navigator.share) { await navigator.share({ title, url }); return; }
       await navigator.clipboard.writeText(url);
-      toast(copied || "Link copied.");
+      toast(copied || tr("Lien copié.", "Link copied."));
     } catch (e) {
       if (e && e.name === "AbortError") return;
-      window.prompt("Copy this link", url);
+      window.prompt(tr("Copier ce lien", "Copy this link"), url);
     }
   }
 
@@ -391,7 +396,7 @@
     if (!ov) {
       ov = document.createElement("div");
       ov.id = "cover-view";
-      ov.innerHTML = '<button class="cover-view-close" type="button" aria-label="Close cover">×</button><img alt="Album cover">';
+      ov.innerHTML = `<button class="cover-view-close" type="button" aria-label="${tr("Fermer la pochette", "Close cover")}">×</button><img alt="${tr("Pochette de l’album", "Album cover")}">`;
       ov.addEventListener("click", (e) => {
         if (e.target === ov || e.target.closest(".cover-view-close")) closeCoverView();
       });
@@ -512,7 +517,7 @@
     }
     setLoading(false);
     if (P.mode === "audio" && P.cur >= 0) {
-      toast("Couldn't load the audio for this song. Using a timer so the lyrics still scroll.");
+      toast(tr("Impossible de charger l’audio de cette chanson. La lecture continue en mode minuté pour que les paroles défilent.", "Couldn't load the audio for this song. Using a timer so the lyrics still scroll."));
       const at = audio.currentTime || 0;
       audio.pause();
       P.mode = "timer";
@@ -751,15 +756,15 @@
       el.range.style.setProperty("--p", (d ? (t / d) * 100 : 0) + "%");
     }
     el.cur.textContent = fmt(seeking ? parseFloat(el.range.value) : t);
-    el.range.setAttribute("aria-valuetext", fmt(t) + " of " + fmt(d || 0));
+    el.range.setAttribute("aria-valuetext", fmt(t) + tr(" sur ", " of ") + fmt(d || 0));
     el.dur.textContent = fmt(d);
     const playing = isPlaying();
     document.body.dataset.state = playing ? "playing" : "paused";
-    el.play.setAttribute("aria-label", playing ? "Pause" : "Play");
+    el.play.setAttribute("aria-label", playing ? tr("Pause", "Pause") : tr("Lecture", "Play"));
     el.shuffle.setAttribute("aria-pressed", String(P.shuffle));
     el.repeat.setAttribute("aria-pressed", String(P.repeat > 0));
     el.repeat.innerHTML = icon(P.repeat === 2 ? "repeat-one" : "repeat");
-    el.repeat.title = ["Repeat off", "Repeat all", "Repeat one"][P.repeat];
+    el.repeat.title = [tr("Répétition désactivée", "Repeat off"), tr("Répéter tout", "Repeat all"), tr("Répéter un titre", "Repeat one")][P.repeat];
   }
 
   /** mark current song rows / the song page, wherever they are in the DOM */
@@ -805,10 +810,11 @@
     audio.muted = !!m;
     if (muteBtn) {
       muteBtn.setAttribute("aria-pressed", String(audio.muted));
-      muteBtn.setAttribute("aria-label", audio.muted ? "Unmute" : "Mute");
-      muteBtn.title = (audio.muted ? "Unmute" : "Mute") + " (M)";
+      const label = audio.muted ? tr("Activer le son", "Unmute") : tr("Couper le son", "Mute");
+      muteBtn.setAttribute("aria-label", label);
+      muteBtn.title = label + " (M)";
     }
-    if (announce) toast(audio.muted ? "Muted." : "Sound on.");
+    if (announce) toast(audio.muted ? tr("Son coupé.", "Muted.") : tr("Son activé.", "Sound on."));
   }
   if (muteBtn) muteBtn.addEventListener("click", () => setMuted(!audio.muted, true));
   const applyVol = () => {
@@ -888,7 +894,7 @@
       return;
     }
     let index;
-    try { index = await loadSearchData(); } catch (e) { toast("Search isn't available right now."); return; }
+    try { index = await loadSearchData(); } catch (e) { toast(tr("La recherche n’est pas disponible pour le moment.", "Search isn't available right now.")); return; }
     if (input.value.trim() !== q) return; // typed on meanwhile
     const terms = normalize(q).text.split(/\s+/).filter(Boolean);
     if (!terms.length) return;
@@ -900,16 +906,18 @@
     const shown = results.slice(0, LIMIT);
     let html;
     if (!results.length) {
-      html = '<p class="empty">No matches. Try fewer words, or the plain spelling (e.g. “ahlili” for “aḥlili”).</p>';
+      html = `<p class="empty">${tr("Aucun résultat. Essayez moins de mots, ou l’orthographe simple (par ex. « ahlili » pour « aḥlili »).", "No matches. Try fewer words, or the plain spelling (e.g. “ahlili” for “aḥlili”).")}</p>`;
     } else {
       html =
-        `<p class="count-line">${results.length} result${results.length === 1 ? "" : "s"}` +
-        (results.length > LIMIT ? ` (showing the first ${LIMIT})` : "") + "</p>" +
+        `<p class="count-line">${LANG === "en"
+          ? results.length + " result" + (results.length === 1 ? "" : "s")
+          : results.length + " résultat" + (results.length === 1 ? "" : "s")}` +
+        (results.length > LIMIT ? tr(` (premiers ${LIMIT} affichés)`, ` (showing the first ${LIMIT})`) : "") + "</p>" +
         shown.map(({ e, line }) => {
           const snippet = line >= 0 ? `<span class="rs">${highlight(e.lines[line], terms)}</span>` : "";
           return (
-            `<div class="srow"><button class="rplay" type="button" data-play-track="${e.s.i}" aria-label="Play ${escapeHtml(e.s.t)}">${icon("play")}</button>` +
-            `<a class="rlink" href="${escapeHtml(ROOT + e.s.u)}"><span class="rt">${highlight(e.title, terms)}</span>` +
+            `<div class="srow"><button class="rplay" type="button" data-play-track="${e.s.i}" aria-label="${tr("Lire", "Play")} ${escapeHtml(e.s.t)}">${icon("play")}</button>` +
+            `<a class="rlink" href="${escapeHtml(SITE + e.s.u)}"><span class="rt">${highlight(e.title, terms)}</span>` +
             `<span class="ra">${escapeHtml(e.s.a)}${e.s.y ? " · " + e.s.y : ""}</span>${snippet}</a></div>`
           );
         }).join("");
@@ -1005,9 +1013,10 @@
         a.scrollIntoView({ block: "nearest" });
       } else a.removeAttribute("aria-current");
     });
-    const home = location.pathname === ROOT;
+    const home = location.pathname === SITE;
     document.querySelectorAll("[data-nav=home]").forEach((a) => (home ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-    document.querySelectorAll("[data-nav=about]").forEach((a) => (location.pathname === ROOT + "about/" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+    document.querySelectorAll("[data-nav=about]").forEach((a) => (location.pathname === SITE + "about/" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+    document.querySelectorAll("[data-nav=artist]").forEach((a) => (location.pathname === SITE + "matoub-lounes/" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
     if (!$("song")) setFullLyrics(false);
     renderStates();
     initSongView();
@@ -1019,7 +1028,7 @@
   document.addEventListener("click", (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target.closest("a[href]");
-    if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+    if (!a || a.target === "_blank" || a.hasAttribute("download") || a.hasAttribute("data-reload")) return;
     const u = new URL(a.href, location.href);
     if (u.origin !== location.origin || !u.pathname.startsWith(ROOT)) return;
     if (/\.(txt|lrc|json|js|css|mp3)$/i.test(u.pathname)) return;
@@ -1062,7 +1071,7 @@
       if (!q.length) return;
       P.shuffle = false;
       playTrack(q[0], q);
-      toast("Playing " + order.length + " albums in random order.");
+      toast(tr("Lecture de " + order.length + " albums dans un ordre aléatoire.", "Playing " + order.length + " albums in random order."));
     } else if (t.closest("[data-play-all]")) {
       const all = TRACKS.map((_, i) => i);
       P.shuffle = false;
@@ -1077,7 +1086,7 @@
       queueAdd(+b.dataset.queueAdd);
     } else if (t.closest("[data-share]")) {
       const heading = document.querySelector(".ahead-text .big");
-      shareLink(location.origin + location.pathname, heading ? heading.textContent : document.title, "Link copied.");
+      shareLink(location.origin + location.pathname, heading ? heading.textContent : document.title, tr("Lien copié.", "Link copied."));
     } else if ((b = t.closest(".trow")) && !t.closest("a")) {
       const i = +b.dataset.i;
       if (i === P.cur) toggle();
@@ -1115,7 +1124,7 @@
         const t = e.shiftKey && P.cur === i ? Math.floor(now()) : 0;
         const url = location.origin + location.pathname + (t > 2 ? "?t=" + t : "");
         const title = TRACKS[i].t + " · " + LIB.albums[TRACKS[i].a].t;
-        shareLink(url, title, t > 2 ? "Link copied, opens at " + fmt(t) + "." : "Link copied.");
+        shareLink(url, title, t > 2 ? tr("Lien copié, s’ouvre à " + fmt(t) + ".", "Link copied, opens at " + fmt(t) + ".") : tr("Lien copié.", "Link copied."));
       });
     }
     // a shared link like …/song/?t=63 opens ready to play from that moment
@@ -1125,7 +1134,7 @@
       if (isFinite(t) && t >= 0 && t < 36000) {
         if (P.cur !== i) { P.base = albumQueue; buildOrder(i); }
         cue(i, t);
-        toast("Shared moment at " + fmt(t) + ". Press play to listen.");
+        toast(tr("Moment partagé à " + fmt(t) + ". Appuyez sur lecture pour écouter.", "Shared moment at " + fmt(t) + ". Press play to listen."));
       }
     }
     document.querySelectorAll(".tabs [data-view]").forEach((btn) => {
@@ -1307,7 +1316,7 @@
     lyricsOnPlay = !lyricsOnPlay;
     store.set("lyricsOnPlay", lyricsOnPlay ? "1" : "0");
     syncLyricsBtn();
-    toast(lyricsOnPlay ? "Lyrics will open whenever a song starts." : "Lyrics view on play is off.");
+    toast(lyricsOnPlay ? tr("Les paroles s’ouvriront dès qu’une chanson démarre.", "Lyrics will open whenever a song starts.") : tr("Affichage des paroles à la lecture désactivé.", "Lyrics view on play is off."));
     if (lyricsOnPlay && P.cur >= 0 && location.pathname !== trackUrl(P.cur)) go(trackUrl(P.cur));
   });
   on((kind) => {
@@ -1328,7 +1337,7 @@
     const h = Math.floor(sec / 3600);
     const m = Math.floor((sec % 3600) / 60);
     if (h) return h + " h " + String(m).padStart(2, "0") + " min";
-    return m ? m + " min" : "under 1 min";
+    return m ? m + " min" : tr("moins d’une minute", "under 1 min");
   };
 
   function queueItem(ti, pos) {
@@ -1341,11 +1350,11 @@
       : '<span class="qcover ph">♪</span>';
     return (
       `<li class="qitem${state}" data-pos="${pos}">` +
-      `<span class="qgrip" role="button" tabindex="0" data-qgrip="${pos}" aria-label="Drag to reorder, or press the up and down arrow keys" title="Drag to reorder">${icon("grip")}</span>` +
+      `<span class="qgrip" role="button" tabindex="0" data-qgrip="${pos}" aria-label="${tr("Glisser pour réordonner, ou utilisez les flèches haut et bas", "Drag to reorder, or press the up and down arrow keys")}" title="${tr("Glisser pour réordonner", "Drag to reorder")}">${icon("grip")}</span>` +
       cover +
       `<button class="qplay" type="button" data-qplay="${pos}"><span class="qt">${escapeHtml(t.t)}</span><span class="qa">${escapeHtml(a.t)}${a.y ? " · " + a.y : ""}</span></button>` +
       `<span class="qdur">${fmt(t.d || 0)}</span>` +
-      (upcoming ? `<button class="qx" type="button" data-qrm="${pos}" aria-label="Remove from queue" title="Remove">${icon("close")}</button>` : "") +
+      (upcoming ? `<button class="qx" type="button" data-qrm="${pos}" aria-label="${tr("Retirer de la file d’attente", "Remove from queue")}" title="${tr("Retirer", "Remove")}">${icon("close")}</button>` : "") +
       "</li>"
     );
   }
@@ -1356,7 +1365,9 @@
     if (P.cur < 0 || P.pos < 0 || !P.order.length) { sum.textContent = ""; return; }
     const next = P.order.slice(P.pos + 1);
     const left = Math.max(0, (TRACKS[P.cur].d || 0) - now()) + next.reduce((n, ti) => n + (TRACKS[ti].d || 0), 0);
-    sum.textContent = next.length + 1 + (next.length ? " songs · " : " song · ") + fmtLong(left) + " left";
+    sum.textContent = LANG === "en"
+      ? next.length + 1 + (next.length ? " songs · " : " song · ") + fmtLong(left) + " left"
+      : next.length + 1 + (next.length ? " chansons · " : " chanson · ") + fmtLong(left) + " restant";
   }
 
   function renderQueue(toCurrent) {
@@ -1364,7 +1375,7 @@
     renderQueueSummary();
     const clear = $("queue-clear");
     if (P.cur < 0 || P.pos < 0 || !P.order.length) {
-      qBody.innerHTML = '<p class="qempty">Nothing queued yet. Play a song or an album, or use the + button on a song to add it here.</p>';
+      qBody.innerHTML = `<p class="qempty">${tr("Rien dans la file pour l’instant. Lancez une chanson ou un album, ou utilisez le bouton + sur une chanson pour l’ajouter ici.", "Nothing queued yet. Play a song or an album, or use the + button on a song to add it here.")}</p>`;
       if (clear) clear.hidden = true;
       return;
     }
@@ -1489,13 +1500,13 @@
   function queueNext(i) {
     if (P.cur < 0 || P.pos < 0) { playTrack(i, albumTracks(TRACKS[i].a)); return; }
     P.order.splice(P.pos + 1, 0, i);
-    toast("“" + TRACKS[i].t + "” plays next.");
+    toast(tr("« " + TRACKS[i].t + " » sera lue juste après.", "“" + TRACKS[i].t + "” plays next."));
     renderQueue();
   }
   function queueAdd(i) {
     if (P.cur < 0 || P.pos < 0) { playTrack(i, albumTracks(TRACKS[i].a)); return; }
     P.order.push(i);
-    toast("Added “" + TRACKS[i].t + "” to the queue.");
+    toast(tr("« " + TRACKS[i].t + " » ajoutée à la file d’attente.", "Added “" + TRACKS[i].t + "” to the queue."));
     renderQueue();
   }
 
@@ -1518,7 +1529,7 @@
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
-  if (matchMedia("(max-width: 700px)").matches && input) input.placeholder = "Search";
+  if (matchMedia("(max-width: 700px)").matches && input) input.placeholder = tr("Rechercher", "Search");
   // any cover that fails to load becomes the plain placeholder
   document.addEventListener("error", (e) => {
     const t = e.target;
@@ -1584,7 +1595,7 @@
     P.base = q.indexOf(r.i) >= 0 ? q : albumTracks(TRACKS[r.i].a);
     buildOrder(r.i);
     cue(r.i, r.t > 3 ? r.t : 0);
-    toast("Ready to continue “" + TRACKS[r.i].t + "”" + (r.t > 3 ? " at " + fmt(r.t) : "") + ". Press play.");
+    toast(tr("Prêt à reprendre « " + TRACKS[r.i].t + " »" + (r.t > 3 ? " à " + fmt(r.t) : "") + ". Appuyez sur lecture.", "Ready to continue “" + TRACKS[r.i].t + "”" + (r.t > 3 ? " at " + fmt(r.t) : "") + ". Press play."));
   }
 
   /* ================================================================== *
@@ -1593,7 +1604,7 @@
   const sheet = document.createElement("div");
   sheet.className = "sheet";
   sheet.hidden = true;
-  sheet.innerHTML = '<div class="sheet-in" role="dialog" aria-modal="true" aria-label="Song actions"></div>';
+  sheet.innerHTML = '<div class="sheet-in" role="dialog" aria-modal="true" aria-label="' + tr("Actions sur la chanson", "Song actions") + '"></div>';
   document.body.appendChild(sheet);
   const sheetIn = sheet.firstElementChild;
   const closeSheet = () => { sheet.hidden = true; };
@@ -1610,14 +1621,14 @@
       b.addEventListener("click", () => { closeSheet(); fn(); });
       sheetIn.appendChild(b);
     };
-    add(icon("queue") + "Play next", () => queueNext(i));
-    add(icon("plus") + "Add to queue", () => queueAdd(i));
-    add(icon("lyrics") + "Open lyrics", () => go(trackUrl(i)));
+    add(icon("queue") + tr("Lire juste après", "Play next"), () => queueNext(i));
+    add(icon("plus") + tr("Ajouter à la file d’attente", "Add to queue"), () => queueAdd(i));
+    add(icon("lyrics") + tr("Ouvrir les paroles", "Open lyrics"), () => go(trackUrl(i)));
     if (dl) {
       const a = document.createElement("a");
       a.href = new URL(dl, location.href).href;
       a.setAttribute("download", "");
-      a.innerHTML = icon("download") + "Download lyrics";
+      a.innerHTML = icon("download") + tr("Télécharger les paroles", "Download lyrics");
       a.addEventListener("click", closeSheet);
       sheetIn.appendChild(a);
     }
@@ -1661,7 +1672,7 @@
   const html = document.documentElement;
   const isTV = () => html.classList.contains("tv");
   const tvBtn = $("tv-toggle");
-  function syncTvBtn() { if (tvBtn) tvBtn.textContent = isTV() ? "Turn off TV mode" : "Turn on TV mode (big text, remote-friendly)"; }
+  function syncTvBtn() { if (tvBtn) tvBtn.textContent = isTV() ? tr("Désactiver le mode TV", "Turn off TV mode") : tr("Activer le mode TV (grand texte, télécommande)", "Turn on TV mode (big text, remote-friendly)"); }
   function setTV(on, quiet) {
     html.classList.toggle("tv", !!on);
     store.set("ml-tv", on ? "1" : "0");
@@ -1670,7 +1681,7 @@
     syncTvInput();
     wakeIdle();
     initExtras();
-    if (!quiet) toast(on ? "TV mode on." : "TV mode off.");
+    if (!quiet) toast(on ? tr("Mode TV activé.", "TV mode on.") : tr("Mode TV désactivé.", "TV mode off."));
   }
   if (tvBtn) tvBtn.addEventListener("click", () => setTV(!isTV()));
   syncTvBtn();
@@ -1838,19 +1849,19 @@
   nv.id = "nowview";
   nv.className = "nowview";
   nv.hidden = true;
-  nv.setAttribute("aria-label", "Now playing");
+  nv.setAttribute("aria-label", tr("Lecture en cours", "Now playing"));
   nv.innerHTML =
-    '<div class="nv-grab"><button class="ibtn" type="button" id="nv-close" aria-label="Close now playing">' + icon("chevron") + '</button><span>Now playing</span><span class="nv-sp"></span></div>' +
+    '<div class="nv-grab"><button class="ibtn" type="button" id="nv-close" aria-label="' + tr("Fermer la lecture en cours", "Close now playing") + '">' + icon("chevron") + '</button><span>' + tr("Lecture en cours", "Now playing") + '</span><span class="nv-sp"></span></div>' +
     '<div class="nv-art" id="nv-art" aria-hidden="true"></div>' +
     '<div class="nv-lyr" id="nv-lyr" hidden><p class="nv-prev"></p><p class="nv-cur"></p><p class="nv-next"></p></div>' +
     '<div class="nv-meta"><h2 id="nv-title"></h2><p id="nv-album"></p></div>' +
-    '<div class="nv-seek"><span class="time" id="nv-cur">0:00</span><input class="range" id="nv-range" type="range" min="0" max="100" step="0.1" value="0" aria-label="Position"><span class="time" id="nv-dur">0:00</span></div>' +
-    '<div class="nv-ctrls"><button class="ibtn" type="button" id="nv-shuffle" aria-label="Shuffle" aria-pressed="false">' + icon("shuffle") + '</button>' +
-    '<button class="ibtn big" type="button" id="nv-prev" aria-label="Previous">' + icon("prev") + '</button>' +
-    '<button class="playbtn" type="button" id="nv-play" aria-label="Play/pause">' + icon("play", "ic i-play") + icon("pause", "ic i-pause") + '</button>' +
-    '<button class="ibtn big" type="button" id="nv-next" aria-label="Next">' + icon("next") + '</button>' +
-    '<button class="ibtn" type="button" id="nv-repeat" aria-label="Repeat" aria-pressed="false">' + icon("repeat") + '</button></div>' +
-    '<div class="nv-more"><a class="toolbtn" id="nv-lyrics" href="#" aria-label="Lyrics" title="Lyrics">' + icon("lyrics") + '</a><button class="toolbtn" type="button" id="nv-queue" aria-label="Queue" title="Queue">' + icon("queue") + '</button></div>';
+    '<div class="nv-seek"><span class="time" id="nv-cur">0:00</span><input class="range" id="nv-range" type="range" min="0" max="100" step="0.1" value="0" aria-label="' + tr("Position", "Position") + '"><span class="time" id="nv-dur">0:00</span></div>' +
+    '<div class="nv-ctrls"><button class="ibtn" type="button" id="nv-shuffle" aria-label="' + tr("Aléatoire", "Shuffle") + '" aria-pressed="false">' + icon("shuffle") + '</button>' +
+    '<button class="ibtn big" type="button" id="nv-prev" aria-label="' + tr("Précédent", "Previous") + '">' + icon("prev") + '</button>' +
+    '<button class="playbtn" type="button" id="nv-play" aria-label="' + tr("Lecture ou pause", "Play or pause") + '">' + icon("play", "ic i-play") + icon("pause", "ic i-pause") + '</button>' +
+    '<button class="ibtn big" type="button" id="nv-next" aria-label="' + tr("Suivant", "Next") + '">' + icon("next") + '</button>' +
+    '<button class="ibtn" type="button" id="nv-repeat" aria-label="' + tr("Répétition", "Repeat") + '" aria-pressed="false">' + icon("repeat") + '</button></div>' +
+    '<div class="nv-more"><a class="toolbtn" id="nv-lyrics" href="#" aria-label="' + tr("Paroles", "Lyrics") + '" title="' + tr("Paroles", "Lyrics") + '">' + icon("lyrics") + '</a><button class="toolbtn" type="button" id="nv-queue" aria-label="' + tr("File d’attente", "Queue") + '" title="' + tr("File d’attente", "Queue") + '">' + icon("queue") + '</button></div>';
   document.body.appendChild(nv);
   const nvq = (sel) => nv.querySelector(sel);
   const phone = () => window.matchMedia("(max-width: 820px)").matches;
@@ -1905,7 +1916,7 @@
     nvLyr();
   }
   function openNow() {
-    if (P.cur < 0) { toast("Pick a song first."); return; }
+    if (P.cur < 0) { toast(tr("Choisissez d’abord une chanson.", "Pick a song first.")); return; }
     nv.hidden = false;
     bodyEl.classList.add("nv-open");
     nvState.i = -2;
@@ -2015,13 +2026,13 @@
   // on-screen keyboard for search (typing with a remote is miserable)
   const osk = document.createElement("div");
   osk.id = "osk"; osk.className = "modal"; osk.hidden = true;
-  osk.setAttribute("role", "dialog"); osk.setAttribute("aria-label", "Search keyboard");
+  osk.setAttribute("role", "dialog"); osk.setAttribute("aria-label", tr("Clavier de recherche", "Search keyboard"));
   const OSK_KEYS = "abcdefghijklmnopqrstuvwxyz0123456789".split("").concat(["ɣ", "ɛ", "ḥ", "ṛ", "ṭ", "ẓ", "ḍ", "č", "ǧ", "'", "-"]);
   osk.innerHTML = '<div class="modalbox osk"><output class="osk-text" id="osk-text"></output><div class="osk-grid">' +
     OSK_KEYS.map((k) => '<button type="button" class="oskk" data-k="' + k + '">' + k + "</button>").join("") +
-    '</div><div class="osk-row"><button type="button" class="oskk wide" data-k=" ">Space</button><button type="button" class="oskk wide" data-act="del">Delete</button>' +
-    '<button type="button" class="oskk wide" data-act="clear">Clear</button><button type="button" class="oskk wide" data-act="native">Native keyboard</button>' +
-    '<button type="button" class="oskk wide primary" data-act="done">Done</button></div></div>';
+    '</div><div class="osk-row"><button type="button" class="oskk wide" data-k=" ">' + tr("Espace", "Space") + '</button><button type="button" class="oskk wide" data-act="del">' + tr("Effacer", "Delete") + '</button>' +
+    '<button type="button" class="oskk wide" data-act="clear">' + tr("Tout effacer", "Clear") + '</button><button type="button" class="oskk wide" data-act="native">' + tr("Clavier natif", "Native keyboard") + '</button>' +
+    '<button type="button" class="oskk wide primary" data-act="done">' + tr("Terminé", "Done") + '</button></div></div>';
   document.body.appendChild(osk);
   let nativeKb = false;
   function syncTvInput() { input.readOnly = isTV() && !nativeKb; }
@@ -2078,7 +2089,7 @@
     btn.type = "button"; btn.id = "offline-btn"; btn.className = "dlbtn";
     bar.appendChild(btn);
     let saved = false, busy = false;
-    const paint = () => { btn.innerHTML = icon(saved ? "check" : "download") + (saved ? " Saved offline · remove" : " Save lyrics offline"); };
+    const paint = () => { btn.innerHTML = icon(saved ? "check" : "download") + (saved ? tr(" Enregistré hors ligne · retirer", " Saved offline · remove") : tr(" Enregistrer les paroles hors ligne", " Save lyrics offline")); };
     caches.open(KEEP).then((c) => Promise.all(urls.map((u) => c.match(u)))).then((r) => { saved = r.every(Boolean); paint(); }).catch(paint);
     btn.addEventListener("click", async () => {
       if (busy) return;
@@ -2088,19 +2099,19 @@
         if (saved) {
           await Promise.all(urls.map((u) => c.delete(u)));
           saved = false;
-          toast("Removed from offline.");
+          toast(tr("Retiré du mode hors ligne.", "Removed from offline."));
         } else {
           let n = 0;
           for (const u of urls) {
             const r = await fetch(u, { cache: "reload" });
             if (!r.ok) throw new Error("bad response");
             await c.put(u, r);
-            btn.textContent = "Saving… " + ++n + "/" + urls.length;
+            btn.textContent = tr("Enregistrement… ", "Saving… ") + ++n + "/" + urls.length;
           }
           saved = true;
-          toast("Lyrics saved. They open without a connection.");
+          toast(tr("Paroles enregistrées. Elles s’ouvrent sans connexion.", "Lyrics saved. They open without a connection."));
         }
-      } catch (e) { toast("Couldn't save offline. Try again with a connection."); }
+      } catch (e) { toast(tr("Impossible d’enregistrer hors ligne. Réessayez avec une connexion.", "Couldn't save offline. Try again with a connection.")); }
       busy = false;
       paint();
     });
@@ -2119,11 +2130,11 @@
       b.addEventListener("click", fn);
       wrap.appendChild(b);
     };
-    if (P.cur >= 0) mk("▶ Continue · " + TRACKS[P.cur].t, () => { if (!isPlaying()) toggle(); go(trackUrl(P.cur)); }, "");
+    if (P.cur >= 0) mk(tr("▶ Reprendre · ", "▶ Continue · ") + TRACKS[P.cur].t, () => { if (!isPlaying()) toggle(); go(trackUrl(P.cur)); }, "");
     const decades = [...new Set(cards.map((c) => Math.floor(+c.dataset.year / 10) * 10).filter((d) => d > 0))].sort();
     if (decades.length) {
       const l = document.createElement("span");
-      l.className = "tvq-l"; l.textContent = "Jump to";
+      l.className = "tvq-l"; l.textContent = tr("Aller à", "Jump to");
       wrap.appendChild(l);
       decades.forEach((d) => mk(d + "s", () => {
         const c = cards.find((x) => Math.floor(+x.dataset.year / 10) * 10 === d);
@@ -2139,7 +2150,7 @@
     setFullLyrics(true);
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     const n = parseInt(store.get("tvHint") || "0", 10) || 0;
-    if (n < 3) { store.set("tvHint", String(n + 1)); toast("◀ ▶ change song · OK play/pause · ▲ ▼ text size · Back to exit"); }
+    if (n < 3) { store.set("tvHint", String(n + 1)); toast(tr("◀ ▶ changer de chanson · OK lecture/pause · ▲ ▼ taille du texte · Retour pour quitter", "◀ ▶ change song · OK play/pause · ▲ ▼ text size · Back to exit")); }
   }
   function initExtras() {
     setToolsOpen(false);
