@@ -62,6 +62,7 @@ ARTIST_SAMEAS = [
     "https://www.wikidata.org/wiki/Q524362",
     "https://musicbrainz.org/artist/e2af3275-06f0-482f-b687-ff9f24b40aff",
     "https://www.discogs.com/artist/1576157",
+    "https://genius.com/artists/Matoub-lounes",
     "https://www.imdb.com/name/nm0522033/",
 ]
 
@@ -995,6 +996,7 @@ def render_artist(albums: list[Album], tracks: list[Song]) -> str:
         ("https://en.wikipedia.org/wiki/Loun%C3%A8s_Matoub", L("Wikipédia en anglais", "English Wikipedia")),
         ("https://kab.wikipedia.org/wiki/Lwennas_Me%C9%9B%E1%B9%ADub", L("Wikipédia en kabyle", "Kabyle Wikipedia")),
         ("https://www.discogs.com/artist/1576157", "Discogs"),
+        ("https://genius.com/artists/Matoub-lounes", "Genius"),
     ]
     ext_html = "".join(
         f'<li><a href="{url}" target="_blank" rel="noopener noreferrer">{esc(label)}</a></li>'
@@ -1142,8 +1144,10 @@ ALBUM_NOTES: dict[str, tuple[str, str]] = {
         "One of the three albums Matoub released in 1981.",
     ),
     "Sleεb-itt ay Abeḥri": (
-        "Album en deux volumes paru en 1981 chez Triomphe Musique : « Sleεb-itt ay Abeḥri » puis « Yeḥzen Lwad Ɛisi ».",
-        "A two-volume album released in 1981 on Triomphe Musique: “Sleεb-itt ay Abeḥri” then “Yeḥzen Lwad Ɛisi”.",
+        "Album en deux volumes paru en 1981 chez Triomphe Musique, aussi titré « Sslavits Ayavehri » : « Sleεb-itt ay Abeḥri » puis « Yeḥzen Lwad Ɛisi ». "
+        "Avec Arezki Baroudi (direction artistique, arrangements, batterie), Hachemi Bellali (basse) et Rabah Khalfa (darbouka, percussions), Matoub tient le mandole et le chant.",
+        "A two-volume album released in 1981 on Triomphe Musique, also titled “Sslavits Ayavehri”: “Sleεb-itt ay Abeḥri” then “Yeḥzen Lwad Ɛisi”. "
+        "With Arezki Baroudi (artistic direction, arrangements, drums), Hachemi Bellali (bass) and Rabah Khalfa (darbouka, percussion), Matoub plays mandola and sings.",
     ),
     "Tirgin": (
         "Paru en 1982 chez Triomphe Musique.",
