@@ -1103,12 +1103,6 @@
       const all = TRACKS.map((_, i) => i);
       P.shuffle = false;
       playTrack(0, all);
-    } else if (t.closest("[data-random-song]")) {
-      if (!TRACKS.length) return;
-      go(trackUrl(Math.floor(Math.random() * TRACKS.length)));
-    } else if (t.closest("[data-random-album]")) {
-      if (!LIB.albums.length) return;
-      go(albumUrl(Math.floor(Math.random() * LIB.albums.length)));
     } else if ((b = t.closest("[data-play-track]"))) {
       const wrap = b.closest("[data-results]");
       const q = wrap ? wrap.dataset.results.split(",").map(Number) : null;

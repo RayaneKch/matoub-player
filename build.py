@@ -789,10 +789,6 @@ def render_home(albums: list[Album]) -> str:
     <button class="btn ghost" type="button" data-play-all>{ic("play")} {L("Écouter dans l’ordre", "Play in order")}</button>
     <a class="btn ghost" href="{UP}{ALL_ZIP}" download="{ALL_ZIP}">{ic("download")} {L("Télécharger toutes les paroles", "Download all lyrics")}</a>
   </div>
-  <div class="actions discover">
-    <button class="btn ghost" type="button" data-random-song title="{L("Ouvrir une chanson au hasard", "Open a random song")}">{ic("shuffle")} {L("Chanson au hasard", "Random song")}</button>
-    <button class="btn ghost" type="button" data-random-album title="{L("Ouvrir un album au hasard", "Open a random album")}">{ic("disc")} {L("Album au hasard", "Random album")}</button>
-  </div>
   <p class="lede">{L(
       "L’intégralité des paroles de Matoub Lounès en un seul endroit : tous ses albums et leurs chansons, avec les paroles en kabyle et leur synchronisation pour suivre chaque chanson. Tout s’écoute directement dans le navigateur, sans compte ; les paroles s’emportent en fichier ou se consultent hors ligne.",
       "The complete lyrics of Matoub Lounès in one place: every album and every song, with the lyrics in Kabyle and time-synced lyrics that follow the song. Everything plays right in the browser, with no account; lyrics can be downloaded or kept offline.",
@@ -962,17 +958,63 @@ def render_artist(albums: list[Album], tracks: list[Song]) -> str:
     artist_url = SITE_URL + BASE + "matoub-lounes/"
     n_albums = len(albums)
     n_songs = len(tracks)
-    bio1 = L(
-        "Matoub Lounès (en kabyle : Lwennas Meɛṭub), né le 24 janvier 1956 à Taourirt Moussa, dans la commune d’Aït Douala en Kabylie (Algérie), et assassiné le 25 juin 1998 à Thala Bounane, est un chanteur, auteur-compositeur-interprète, musicien et poète algérien d’expression kabyle.",
-        "Matoub Lounès (in Kabyle: Lwennas Meɛṭub), born on 24 January 1956 in Taourirt Moussa, in the commune of Aït Douala in Kabylie, Algeria, and assassinated on 25 June 1998 at Thala Bounane, was an Algerian singer, songwriter, musician and poet who sang in Kabyle.",
-    )
-    bio2 = L(
-        "Figure majeure de la chanson kabyle, il a porté la langue et la culture amazighes à travers un répertoire qui mêle chants d’amour, poésie et engagement pour les droits du peuple kabyle. Son œuvre, chantée en kabyle et transmise de génération en génération, reste profondément présente dans la mémoire collective en Algérie et au sein de la diaspora.",
-        "A major figure in Kabyle music, he carried the Amazigh language and culture through a repertoire that blends love songs, poetry and a commitment to the rights of the Kabyle people. His work, sung in Kabyle and passed down from generation to generation, remains deeply present in the collective memory of Algeria and its diaspora.",
-    )
-    bio3 = L(
-        f"Sur ce site, retrouvez sa discographie : {count_albums(n_albums)} et {count_songs(n_songs)}, avec les paroles en kabyle, leur synchronisation et un lecteur pour les écouter en streaming.",
-        f"On this site you will find his discography: {count_albums(n_albums)} and {count_songs(n_songs)}, with lyrics in Kabyle, time-synced lyrics and a streaming player.",
+    paras = [
+        L(
+            "Matoub Lounès (en kabyle : Lwennas Meɛṭub), né le 24 janvier 1956 à Taourirt Moussa, dans la commune d’Aït Douala en Kabylie (Algérie), et assassiné le 25 juin 1998 à Thala Bounane, est un chanteur, auteur-compositeur-interprète, musicien et poète algérien d’expression kabyle.",
+            "Matoub Lounès (in Kabyle: Lwennas Meɛṭub), born on 24 January 1956 in Taourirt Moussa, in the commune of Aït Douala in Kabylie, Algeria, and assassinated on 25 June 1998 at Thala Bounane, was an Algerian singer, songwriter, musician and poet who sang in Kabyle.",
+        ),
+        L(
+            "Lounès Matoub naît en pleine guerre d’indépendance, dans un village du Djurdjura. Son père, parti travailler en France, est longtemps absent ; l’enfant grandit auprès de sa mère Aldjia, de sa grand-mère et de sa sœur Malika. Ce sont les veillées, les chants de travail et les contes transmis par les femmes de la maison qui l’éveillent à la poésie kabyle. Enfant, il fabrique une guitare de fortune avec un bidon et des fils de pêche, puis s’essaie aux airs populaires de la région. À l’école, il supporte mal la discipline et une scolarisation qui fait peu de place à sa langue maternelle ; la découverte de Jugurtha, le roi numide conduit prisonnier à Rome, nourrit très tôt chez lui un sentiment d’injustice. Il quitte les bancs et se forme seul, nourri par les anciens du village et par les textes qu’il retient.",
+            "Lounès Matoub was born during the Algerian War of Independence, in a village of the Djurdjura mountains. His father, who had gone to work in France, was long absent; the boy grew up with his mother Aldjia, his grandmother and his sister Malika. It was the evening gatherings, the work songs and the tales handed down by the women of the household that first awakened him to Kabyle poetry. As a child he built a makeshift guitar from an oil can and fishing lines before trying his hand at popular local tunes. He chafed at school discipline and at a schooling that gave little room to his mother tongue; his discovery of Jugurtha, the Numidian king led captive to Rome, planted an early sense of injustice in him. He left the classroom and taught himself, learning from the elders of the village and from the texts he remembered.",
+        ),
+        L(
+            "En 1972, son père lui rapporte un mandole depuis Paris. Matoub apprend l’instrument à l’oreille, se produit dans les fêtes et les mariages de la région puis, après son service national à Oran, gagne la France, où il chante dans les cafés de l’émigration kabyle. Idir, qui prête sa voix au titre d’ouverture, l’aide à enregistrer son premier album, « Ay Izem » (Ô lion), paru en 1978 chez Azwaw : à vingt-deux ans, Matoub s’impose déjà parmi les voix montantes de la chanson kabyle. Les albums se succèdent ensuite à un rythme soutenu, dessinant une œuvre où l’amour, l’exil et la satire politique avancent ensemble.",
+            "In 1972 his father brought him a mandola from Paris. Matoub learned the instrument by ear, played at local parties and weddings and, after his national service in Oran, moved to France, where he sang in the cafés of the Kabyle diaspora. Idir, who lends his voice to the opening track, helped him record his first album, “Ay Izem” (O lion), released in 1978 on Azwaw; at twenty-two, Matoub was already counted among the rising voices of Kabyle song. More albums followed at a steady pace, shaping a body of work in which love, exile and political satire move side by side.",
+        ),
+        L(
+            "Le Printemps berbère de 1980 marque un tournant. Depuis la France, Matoub soutient le mouvement qui réclame la reconnaissance de la langue et de l’identité amazighes, et fait de ce combat l’un des siens sur scène. Les chansons de 1981, dont « Yeḥzen Lwad Aɛisi », reviennent sur ces événements. Écarté des ondes officielles, il continue de chanter la démocratie, la laïcité et la liberté d’expression, et devient pour toute une génération la voix d’une culture que l’État algérien entendait faire taire.",
+            "The Berber Spring of 1980 was a turning point. From France, Matoub supported the movement demanding recognition of the Amazigh language and identity, and on stage he made it one of his own causes. Songs from 1981, among them “Yeḥzen Lwad Aɛisi”, looked back on those events. Kept off the official airwaves, he went on singing about democracy, secularism and freedom of expression, and became, for a whole generation, the voice of a culture the Algerian state meant to silence.",
+        ),
+        L(
+            "En octobre 1988, alors qu’il accompagne des étudiants qui distribuent des tracts appelant au calme, Matoub est pris pour cible par des gendarmes et reçoit plusieurs balles. Il survit, mais subit quatorze opérations en dix-huit mois et en garde un handicap permanent. Paraît en 1989 « L’ironie du sort », qui porte la trace de cette épreuve comme de son refus de se taire. En août 1990, il est de nouveau blessé par arme blanche dans l’enceinte de la gendarmerie d’Aït Douala.",
+            "In October 1988, as he accompanied students handing out leaflets calling for calm, Matoub was shot several times by gendarmes. He survived, but underwent fourteen operations in eighteen months and was left with a permanent disability. Released in 1989, “L’ironie du sort” bears the mark of that ordeal and of his refusal to keep quiet. In August 1990 he was wounded with a knife inside the gendarmerie station at Aït Douala.",
+        ),
+        L(
+            "Le 25 septembre 1994, il est enlevé dans un café des environs de Tizi Ouzou par un groupe armé qui le retient une quinzaine de jours dans le maquis et le condamne à mort au terme d’un procès improvisé, lui reprochant ses chansons et son engagement pour la liberté de conscience. La mobilisation de la Kabylie et de la diaspora obtient sa libération le 10 octobre. Sommé de ne plus chanter, il refuse et remonte sur scène : le 28 janvier 1995, il donne deux concerts le même jour au Zénith de Paris, une première pour la salle. Le 6 décembre 1994, Danielle Mitterrand lui avait remis le Prix de la Mémoire à Paris. En 1995, il publie son autobiographie, « Rebelle » (éditions Stock), reçoit en mars le Prix de la liberté d’expression au Québec, participe en Italie à la marche des rameaux pour l’abolition de la peine de mort et se voit décerner en décembre le prix Tahar-Djaout ; l’année suivante, il témoigne à Rome devant le congrès italien et fait chanter sa mère sur l’album « Tiɣṛi n Yemma ».",
+            "On 25 September 1994 he was kidnapped from a café near Tizi Ouzou by an armed group, held for about a fortnight in the mountains and sentenced to death by a self-appointed tribunal, which reproached him for his songs and his stand for freedom of conscience. A vast mobilisation in Kabylie and the diaspora won his release on 10 October. Ordered never to sing again, he refused and returned to the stage: on 28 January 1995 he gave two concerts on the same day at the Zénith in Paris, a first for the venue. On 6 December 1994 Danielle Mitterrand had awarded him the Prix de la Mémoire in Paris. In 1995 he published his autobiography, “Rebelle” (Stock), received the Prix de la liberté d’expression in Quebec in March, joined the Rameaux march in Italy for the abolition of the death penalty and was awarded the Prix Tahar-Djaout in December; the following year he spoke at a congress in Rome and released “Tiɣṛi n Yemma”, on which his mother sings.",
+        ),
+        L(
+            "Le 25 juin 1998, sur la route de Tizi Ouzou à Aït Douala, sa voiture tombe dans une embuscade à Thala Bounane : Matoub est tué, son épouse Nadia et ses deux belles-sœurs sont grièvement blessées. Les funérailles, le 28 juin à Taourirt Moussa, rassemblent une foule immense. Les circonstances du crime n’ont jamais été établies : la version officielle l’attribue au GIA, tandis que sa famille et une grande partie de l’opinion kabyle réclament la vérité. Quelques semaines plus tard paraît « Lettre ouverte aux… », son dernier album. Sa tombe, dans la demeure familiale, est devenue un lieu de recueillement.",
+            "On 25 June 1998, on the road from Tizi Ouzou to Aït Douala, his car was caught in an ambush at Thala Bounane: Matoub was killed and his wife Nadia and two sisters-in-law were seriously wounded. His funeral in Taourirt Moussa on 28 June drew an immense crowd. The circumstances of the killing have never been established: the official version blames the GIA, while his family and much of Kabyle opinion still demand the truth. A few weeks later his final album, “Lettre ouverte aux…”, was released. His grave, at the family home, has become a place of remembrance.",
+        ),
+        L(
+            "Figure majeure de la chanson kabyle, Matoub Lounès laisse une œuvre qui mêle l’intime, la satire, la mémoire historique et la critique des pouvoirs. Son influence dépasse la Kabylie : elle accompagne les mouvements amazighs d’Afrique du Nord et nourrit, chez les nouvelles générations, une réflexion sur la langue, l’identité et la liberté de conscience. Sa trajectoire a inspiré livres, témoignages, travaux universitaires et reprises, en Algérie comme dans la diaspora.",
+            "A major figure in Kabyle music, Matoub Lounès left a body of work that blends the intimate, satire, historical memory and a critique of power. His influence reaches beyond Kabylie: it has accompanied Amazigh movements across North Africa and continues to shape how new generations think about language, identity and freedom of conscience. His life has inspired books, testimonies, academic studies and covers, in Algeria and throughout the diaspora.",
+        ),
+        L(
+            f"Sur ce site, retrouvez sa discographie : {count_albums(n_albums)} et {count_songs(n_songs)}, avec les paroles en kabyle, leur synchronisation et un lecteur pour les écouter en streaming.",
+            f"On this site you will find his discography: {count_albums(n_albums)} and {count_songs(n_songs)}, with lyrics in Kabyle, time-synced lyrics and a streaming player.",
+        ),
+    ]
+    bio_html = "\n".join(f"  <p>{p}</p>" for p in paras)
+    timeline = [
+        ("1956", "Naissance à Taourirt Moussa, en Kabylie.", "Born in Taourirt Moussa, Kabylie."),
+        ("1972", "Son père lui rapporte un mandole de Paris.", "His father brings him a mandola from Paris."),
+        ("1978", "Premier album, « Ay Izem », enregistré avec l’aide d’Idir.", "Debut album, “Ay Izem”, recorded with Idir’s help."),
+        ("1980", "Le Printemps berbère éclate ; il en soutient les revendications depuis la France.", "The Berber Spring erupts; he supports its demands from France."),
+        ("Oct. 1988", "Grièvement blessé par balles ; quatorze opérations en dix-huit mois.", "Shot and gravely wounded; fourteen operations in eighteen months."),
+        ("1989", "« L’ironie du sort » ; transfert en France le 29 mars.", "“L’ironie du sort”; transferred to France on 29 March."),
+        ("1994", "Enlevé le 25 septembre, libéré le 10 octobre après une mobilisation populaire.", "Kidnapped on 25 September, freed on 10 October after a popular mobilisation."),
+        ("6 déc. 1994", "Prix de la Mémoire remis par Danielle Mitterrand à Paris.", "Prix de la Mémoire presented by Danielle Mitterrand in Paris."),
+        ("28 janv. 1995", "« Rebelle » (Stock) et deux concerts le même jour au Zénith de Paris.", "“Rebelle” (Stock) and two concerts on the same day at the Zénith in Paris."),
+        ("Mars 1995", "Prix de la liberté d’expression au Québec.", "Prix de la liberté d’expression in Quebec."),
+        ("1995", "Marche des rameaux en Italie pour l’abolition de la peine de mort ; prix Tahar-Djaout en décembre.", "Rameaux march in Italy for the abolition of the death penalty; Prix Tahar-Djaout in December."),
+        ("1996", "Témoignage à Rome devant le congrès italien ; « Tiɣṛi n Yemma », où chante sa mère.", "Testimony in Rome before the Italian congress; “Tiɣṛi n Yemma”, on which his mother sings."),
+        ("17 janv. 1998", "Dernier concert au Zénith de Paris.", "Final concert at the Zénith in Paris."),
+        ("25 juin 1998", "Assassinat à Thala Bounane ; funérailles le 28 juin à Taourirt Moussa.", "Assassinated at Thala Bounane; funeral on 28 June in Taourirt Moussa."),
+    ]
+    timeline_html = "".join(
+        f'<li><span class="tyear">{esc(L(y, y))}</span><p>{L(fr, en)}</p></li>' for y, fr, en in timeline
     )
     facts = L(
         f"""
@@ -1024,10 +1066,10 @@ def render_artist(albums: list[Album], tracks: list[Song]) -> str:
   <p class="ameta">{L("Chanteur, auteur-compositeur-interprète et poète kabyle", "Kabyle singer, songwriter and poet")} · 1956–1998</p>
 </div>
 <section class="prose artist-body">
-  <p>{bio1}</p>
-  <p>{bio2}</p>
-  <p>{bio3}</p>
+{bio_html}
   {facts}
+  <h2>{L("Repères chronologiques", "Timeline")}</h2>
+  <ul class="timeline">{timeline_html}</ul>
   <h2>{L("Discographie", "Discography")}</h2>
   <ul class="artist-albums">{albums_html}</ul>
   <h2>{L("Pour aller plus loin", "Learn more")}</h2>
@@ -1269,62 +1311,6 @@ ALBUM_NOTES: dict[str, tuple[str, str]] = {
 }
 
 
-# Where the facts in an album note can be checked. The album's own Discogs or Genius page comes
-# first when one exists; the general discography sources below fill in the rest.
-WIKI_DISCOGRAPHY = "https://fr.wikipedia.org/wiki/Loun%C3%A8s_Matoub#Discographie"
-LOUNES_OEUVRE = "https://lounesmatoub.com/son-oeuvre-matoub/"
-DISCOGS_ARTIST = "https://www.discogs.com/artist/1576157"
-
-ALBUM_SOURCES: dict[str, list[tuple[str, str]]] = {
-    "Attwaliɣ": [("discogs", "https://www.discogs.com/master/2692472-Matoub-Lounes-Atsoualigh")],
-    "Récital à l'Olympia 80 (JSK)": [
-        ("discogs", "https://www.discogs.com/master/3240394-Matoub-Lounes-R%C3%A9cital-%C3%80-LOlympia-1980-Concert-Live")
-    ],
-    "Sleεb-itt ay Abeḥri": [
-        ("discogs", "https://www.discogs.com/master/2692574-Matoub-Lounes-Sslavits-Ayavehri"),
-        ("genius", "https://genius.com/albums/Matoub-lounes/Sslavits-ayavehri"),
-    ],
-    "Lmut": [("discogs", "https://www.discogs.com/master/2508193-Matoub-Lounes-Lmut")],
-    "L'ironie du Sort": [("genius", "https://genius.com/albums/Matoub-lounes/Lironie-du-sort")],
-    "Regard sur l'histoire d'un pays damné": [
-        ("discogs", "https://www.discogs.com/master/2508733-Matoub-Lounes-Regard-sur-lhistoire-dun-pays-damn%C3%A9")
-    ],
-    "Hymne à BOUDIAF": [
-        ("discogs", "https://www.discogs.com/master/2515321-Matoub-Lounes-en-duo-avec-Nouara-Communion-avec-la-patrie")
-    ],
-    "Kenza": [("genius", "https://genius.com/albums/Matoub-lounes/Kenza")],
-    "Tiɣṛi n Yemma": [("discogs", "https://www.discogs.com/release/7927000-Matoub-Lounes-TirRI-G-Gemma")],
-    "Au Nom de Tous Les Miens": [("genius", "https://genius.com/albums/Matoub-lounes/Au-nom-de-tous-les-miens")],
-    "Lettre Ouverte Aux": [
-        ("discogs", "https://www.discogs.com/release/22145047-Matoub-Lounes-Lettre-Ouverte-Aux"),
-        ("genius", "https://genius.com/albums/Matoub-lounes/Lettre-ouverte-aux"),
-    ],
-}
-
-DEFAULT_ALBUM_SOURCES = [
-    ("wiki", WIKI_DISCOGRAPHY),
-    ("discogs", DISCOGS_ARTIST),
-    ("lounes", LOUNES_OEUVRE),
-]
-
-
-def source_label(key: str) -> str:
-    return {
-        "wiki": L("Wikipédia", "Wikipedia"),
-        "discogs": "Discogs",
-        "genius": "Genius",
-        "lounes": "lounesmatoub.com",
-    }[key]
-
-
-def album_sources(album: Album) -> list[tuple[str, str]]:
-    """(label, url) references for the album note, with no repeated source kind."""
-    specific = ALBUM_SOURCES.get(album.title, [])
-    seen = {key for key, _ in specific}
-    pairs = specific + [(key, url) for key, url in DEFAULT_ALBUM_SOURCES if key not in seen]
-    return [(source_label(key), url) for key, url in pairs]
-
-
 def first_sentence(text: str) -> str:
     """The opening sentence of a note, used as the meta description's lead."""
     m = re.match(r"(.+?[.!?])(?:\s|$)", text.strip(), re.S)
@@ -1403,10 +1389,6 @@ def render_album(album: Album) -> str:
     year_txt = f" ({album.year})" if album.year else ""
     album_url = f"{SITE_URL}{BASE}{album.slug}/"
     desc = album_description(album, note_text)
-    sources_html = " · ".join(
-        f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(label)}</a>'
-        for label, url in album_sources(album)
-    )
     body = f"""
 <div class="bleed ahead">
   {cover_link(album.cover_url, "bigcover", album.title, f'data-play-album="{album.index}"', L(f"Pochette de l’album {album.title}", f"{album.title} album cover"))}
@@ -1425,7 +1407,6 @@ def render_album(album: Album) -> str:
   {f'<a class="dlbtn" href="{esc(album.archive_url)}" target="_blank" rel="noopener noreferrer" title="{esc(L("Ouvrir cet album sur l’Internet Archive", "Open this album on the Internet Archive"))}">{ic("external")} Internet Archive</a>' if album.archive_url else ""}
 </div>
 <p class="album-note">{esc(note_text)}</p>
-<p class="album-src">{L("Sources : ", "Sources: ")}{sources_html}</p>
 <div class="tracks">{''.join(rows)}</div>
 """
     return layout(
