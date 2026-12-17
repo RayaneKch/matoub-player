@@ -668,7 +668,6 @@ def layout(
       <button class="navlink" type="button" data-focus-search>{ic("search")}<span>{L("Rechercher", "Search")}</span></button>
       <a class="navlink" href="{artist_href}" data-nav="artist">{ic("person")}<span>{L("L’artiste", "The artist")}</span></a>
       <a class="navlink" href="{about_href}" data-nav="about">{ic("info")}<span>{L("À propos et statistiques", "About &amp; stats")}</span></a>
-      <a class="navlink" href="{alt_href}" hreflang="{other}" lang="{other}" data-reload>{ic("globe")}<span>{L("English", "Français")}</span></a>
     </nav>
     <section class="panel lib">
       <h2 class="libhead">{L("Discographie", "Discography")}</h2>
@@ -695,6 +694,7 @@ def layout(
         <a class="gh" href="{REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub {ic("external")}</a>
       </div>
     </header>
+    <p class="tip searchtip" id="search-tip" hidden>{L("Astuce recherche : tapez <kbd>gh</kbd> pour ɣ, <kbd>3</kbd> pour ɛ, et oubliez les points sous les lettres. Appuyez sur <kbd>/</kbd> pour aller à la recherche.", "Search tip: type <kbd>gh</kbd> for ɣ, <kbd>3</kbd> for ɛ, and skip the dots under letters. Press <kbd>/</kbd> to jump to search.")}</p>
     <div id="scroll">
       <main id="view" tabindex="-1">
 {body}
@@ -764,7 +764,6 @@ def render_home(albums: list[Album]) -> str:
 
     body = f"""
 <div class="bleed hero">
-  <p class="tip" id="search-tip" hidden>{L("Astuce recherche : tapez <kbd>gh</kbd> pour ɣ, <kbd>3</kbd> pour ɛ, et oubliez les points sous les lettres. Appuyez sur <kbd>/</kbd> pour aller à la recherche.", "Search tip: type <kbd>gh</kbd> for ɣ, <kbd>3</kbd> for ɛ, and skip the dots under letters. Press <kbd>/</kbd> to jump to search.")}</p>
   <p class="kind">{L("Discographie complète", "Complete discography")}</p>
   <h1 class="big">{esc(ARTIST)}</h1>
   <p class="ameta">{count_albums(len(albums))} · {count_songs(total)}{span}</p>
@@ -775,8 +774,8 @@ def render_home(albums: list[Album]) -> str:
     <a class="btn ghost" href="{UP}{ALL_ZIP}" download="{ALL_ZIP}">{ic("download")} {L("Télécharger toutes les paroles", "Download all lyrics")}</a>
   </div>
   <p class="lede">{L(
-      "L’intégralité des paroles de Matoub Lounès en un seul endroit : tous ses albums et leurs chansons, avec les paroles en kabyle et, quand elles existent, les paroles synchronisées pour suivre chaque chanson. Tout s’écoute directement dans le navigateur, sans compte ; les paroles s’emportent en fichier ou se consultent hors ligne.",
-      "The complete lyrics of Matoub Lounès in one place: every album and every song, with the lyrics in Kabyle and, where available, time-synced lyrics that follow the song. Everything plays right in the browser, with no account; lyrics can be downloaded or kept offline.",
+      "L’intégralité des paroles de Matoub Lounès en un seul endroit : tous ses albums et leurs chansons, avec les paroles en kabyle et leur synchronisation pour suivre chaque chanson. Tout s’écoute directement dans le navigateur, sans compte ; les paroles s’emportent en fichier ou se consultent hors ligne.",
+      "The complete lyrics of Matoub Lounès in one place: every album and every song, with the lyrics in Kabyle and time-synced lyrics that follow the song. Everything plays right in the browser, with no account; lyrics can be downloaded or kept offline.",
   )}</p>
   <p class="lede-more"><a href="{UP}{BASE}matoub-lounes/">{L("Découvrir la biographie de Matoub Lounès", "Read the biography of Matoub Lounès")}</a></p>
 </div>
@@ -802,8 +801,8 @@ def render_home(albums: list[Album]) -> str:
         home=True,
         path="",
         description=L(
-            f"Discographie complète de {ARTIST} : {count_albums(len(albums))}, {count_songs(total)}, paroles en kabyle, synchronisées quand elles existent, et lecteur en streaming.",
-            f"Complete discography of {ARTIST}: {count_albums(len(albums))}, {count_songs(total)}, Kabyle lyrics, time-synced where available, and a streaming player.",
+            f"Discographie complète de {ARTIST} : {count_albums(len(albums))}, {count_songs(total)}, paroles en kabyle, paroles synchronisées et lecteur en streaming.",
+            f"Complete discography of {ARTIST}: {count_albums(len(albums))}, {count_songs(total)}, Kabyle lyrics, time-synced lyrics and a streaming player.",
         ),
         jsonld={
             "@context": "https://schema.org",
@@ -897,8 +896,8 @@ def render_about(albums: list[Album], tracks: list[Song]) -> str:
   <ul class="bars" aria-label="{L("Chansons par année", "Songs per year")}">{bars}</ul>
   <h2>{L("Comment ça marche", "How it works")}</h2>
   <p>{L(
-      "Chaque chanson a ses paroles en texte simple (<code>.txt</code>) et, quand elles existent, ses paroles synchronisées (<code>.lrc</code>). L’audio est diffusé depuis l’Internet Archive ; rien n’est hébergé ici. Vous pouvez chercher dans les titres et les paroles (essayez <kbd>gh</kbd> pour ɣ et <kbd>3</kbd> pour ɛ), télécharger une chanson, un album ou toute la collection, et installer le site comme application sur téléphone ou ordinateur. Les pages déjà ouvertes restent consultables hors ligne ; l’audio demande une connexion.",
-      "Every song has plain lyrics (<code>.txt</code>) and, where available, time-synced lyrics (<code>.lrc</code>). Audio streams from the Internet Archive; nothing is hosted here. You can search titles and lyrics (try <kbd>gh</kbd> for ɣ and <kbd>3</kbd> for ɛ), download any song, album, or the whole collection, and install the site as an app on your phone or computer. Pages you have opened keep working offline; audio needs a connection.",
+      "Chaque chanson a ses paroles en texte simple (<code>.txt</code>) et ses paroles synchronisées (<code>.lrc</code>). L’audio est diffusé depuis l’Internet Archive ; rien n’est hébergé ici. Vous pouvez chercher dans les titres et les paroles (essayez <kbd>gh</kbd> pour ɣ et <kbd>3</kbd> pour ɛ), télécharger une chanson, un album ou toute la collection, et installer le site comme application sur téléphone ou ordinateur. Les pages déjà ouvertes restent consultables hors ligne ; l’audio demande une connexion.",
+      "Every song has plain lyrics (<code>.txt</code>) and time-synced lyrics (<code>.lrc</code>). Audio streams from the Internet Archive; nothing is hosted here. You can search titles and lyrics (try <kbd>gh</kbd> for ɣ and <kbd>3</kbd> for ɛ), download any song, album, or the whole collection, and install the site as an app on your phone or computer. Pages you have opened keep working offline; audio needs a connection.",
   )}</p>
   <p><a href="{root}{BASE}matoub-lounes/">{L("Lire la biographie de Matoub Lounès", "Read the biography of Matoub Lounès")}</a></p>
   <h2>{L("Corriger une parole ou une synchronisation", "Fix a lyric or a timing")}</h2>
@@ -952,8 +951,8 @@ def render_artist(albums: list[Album], tracks: list[Song]) -> str:
         "A major figure in Kabyle music, he carried the Amazigh language and culture through a repertoire that blends love songs, poetry and a commitment to the rights of the Kabyle people. His work, sung in Kabyle and passed down from generation to generation, remains deeply present in the collective memory of Algeria and its diaspora.",
     )
     bio3 = L(
-        f"Sur ce site, retrouvez sa discographie : {count_albums(n_albums)} et {count_songs(n_songs)}, avec les paroles en kabyle, leurs versions synchronisées quand elles existent, et un lecteur pour les écouter en streaming.",
-        f"On this site you will find his discography: {count_albums(n_albums)} and {count_songs(n_songs)}, with lyrics in Kabyle, time-synced versions where available, and a streaming player.",
+        f"Sur ce site, retrouvez sa discographie : {count_albums(n_albums)} et {count_songs(n_songs)}, avec les paroles en kabyle, leur synchronisation et un lecteur pour les écouter en streaming.",
+        f"On this site you will find his discography: {count_albums(n_albums)} and {count_songs(n_songs)}, with lyrics in Kabyle, time-synced lyrics and a streaming player.",
     )
     facts = L(
         f"""
@@ -1080,55 +1079,221 @@ def volume_label(vol: str) -> str:
     return f"Vol. {m.group(1)} · {m.group(2).strip()}" if m else vol
 
 
+# What makes each album worth opening: first release, label, credits, guests, the moment it was
+# written in, the song it is remembered for. Facts only, checked against the discography, Discogs,
+# MusicBrainz and the French Wikipedia article; where a label could not be confirmed it is left out.
+ALBUM_NOTES: dict[str, tuple[str, str]] = {
+    "Ay Izem": (
+        "Premier album de Matoub Lounès, enregistré en France en 1977 et paru en 1978 chez Azwaw. "
+        "Idir prête sa voix au titre d’ouverture, « Ay izem » (Ô lion), avant que Matoub ne reprenne le chant. "
+        "Huit chansons, dont « Tagrawla » et « Aql-aɣ di Tizi Wezzu ».",
+        "Matoub Lounès’s first album, recorded in France in 1977 and released in 1978 on Azwaw. "
+        "Idir lends his voice to the opening track, “Ay izem” (O lion), before Matoub takes over the singing. "
+        "Eight songs, including “Tagrawla” and “Aql-aɣ di Tizi Wezzu”.",
+    ),
+    "Daɛwessu": (
+        "Deuxième album paru en 1978, enregistré lui aussi en France en 1977. "
+        "Six chansons, dont « A yemma ɛzizen » et « Ha-tt-an daɛwessu », qui donne son titre à l’album.",
+        "The second album released in 1978, also recorded in France in 1977. "
+        "Six songs, including “A yemma ɛzizen” and “Ha-tt-an daɛwessu”, which gives the album its title.",
+    ),
+    "A Lḥif Yuran": (
+        "L’un des quatre albums publiés par Matoub en 1979, chez Triomphe Musique. "
+        "Il s’ouvre sur « Azul a mmi-s idurar » et se referme sur le titre éponyme, « A lḥif yuran ».",
+        "One of the four albums Matoub released in 1979, on Triomphe Musique. "
+        "It opens with “Azul a mmi-s idurar” and closes with the title track, “A lḥif yuran”.",
+    ),
+    "Ay Aḥlili": (
+        "Paru en 1979 chez FMD, « Ay Aḥlili » fait partie des quatre albums de cette année-là. "
+        "Cinq chansons, dont « Gar-aneɣ ur d-yegra usirem » et « Akit ay arrac-nneɣ ».",
+        "Released in 1979 on FMD, “Ay Aḥlili” is one of the four albums from that year. "
+        "Five songs, including “Gar-aneɣ ur d-yegra usirem” and “Akit ay arrac-nneɣ”.",
+    ),
+    "Yekkes-as i Znad Ucekkel": (
+        "Publié en 1979 chez Triomphe Musique, l’album porte en sous-titre « L’girra-l’firaq-l’gherba-l’mut » "
+        "(la guerre, la séparation, l’exil, la mort). Six chansons, dont « Ǧeṛǧeṛ yessawel i Luṛis » et le titre éponyme.",
+        "Released in 1979 on Triomphe Musique, the album carries the subtitle “L’girra-l’firaq-l’gherba-l’mut” "
+        "(war, separation, exile, death). Six songs, including “Ǧeṛǧeṛ yessawel i Luṛis” and the title track.",
+    ),
+    "Ṛuḥ ay Aqcic": (
+        "L’un des quatre albums de 1979, publié chez Triomphe Musique. "
+        "Dix chansons, dont « Qeḍɛaɣ lyas », « Acengal yezzi » et « Ṛqiq lḥal-iw ».",
+        "One of the four albums of 1979, released on Triomphe Musique. "
+        "Ten songs, including “Qeḍɛaɣ lyas”, “Acengal yezzi” and “Ṛqiq lḥal-iw”.",
+    ),
+    "Attwaliɣ": (
+        "Paru en 1980 chez Triomphe Musique, l’année du Printemps berbère, « Attwaliɣ » contient « Tilelli » (Liberté), "
+        "l’un de ses titres emblématiques. Huit chansons, dont « Xas ṛuḥ » et « Annaɣ iyi-iga ṛṛay-iw ».",
+        "Released in 1980 on Triomphe Musique, the year of the Berber Spring, “Attwaliɣ” includes “Tilelli” (Freedom), "
+        "one of his emblematic songs. Eight songs, including “Xas ṛuḥ” and “Annaɣ iyi-iga ṛṛay-iw”.",
+    ),
+    "Récital à l'Olympia 80 (JSK)": (
+        "Enregistré en avril 1980 à l’Olympia de Paris et publié chez FMD, ce récital est resté célèbre pour la tenue "
+        "militaire que Matoub portait ce soir-là, en solidarité avec la Kabylie. On y entend « JSK », « D aɣṛib » et « Imaziɣen ».",
+        "Recorded in April 1980 at the Olympia in Paris and released on FMD, this recital is remembered for the military "
+        "fatigues Matoub wore that evening in solidarity with Kabylie. It includes “JSK”, “D aɣṛib” and “Imaziɣen”.",
+    ),
+    "Ass-agi Lliɣ": (
+        "Paru en 1981, « Ass-agi Lliɣ » fait partie des trois albums que Matoub publie cette année-là. "
+        "Six chansons, dont « Zhut ay arrac » et le titre éponyme, « Ass-agi lliɣ ».",
+        "Released in 1981, “Ass-agi Lliɣ” is one of the three albums Matoub released that year. "
+        "Six songs, including “Zhut ay arrac” and the title track, “Ass-agi lliɣ”.",
+    ),
+    "At Yiraten": (
+        "L’un des trois albums de 1981. « At Yiraten » s’ouvre sur « Muggreɣ At Yiraten » et contient notamment "
+        "« Aɛsekṛi » et « A mmi ɛzizen ».",
+        "One of the three albums of 1981. “At Yiraten” opens with “Muggreɣ At Yiraten” and includes "
+        "“Aɛsekṛi” and “A mmi ɛzizen”.",
+    ),
+    "Sleεb-itt ay Abeḥri": (
+        "Album en deux volumes paru en 1981 chez Triomphe Musique : « Sleεb-itt ay Abeḥri » puis « Yeḥzen Lwad Ɛisi ». "
+        "Huit chansons, dont « Ay adrar n At Yiraten » et « Ad neṛṛeẓ wala ad neknu ».",
+        "A two-volume album released in 1981 on Triomphe Musique: “Sleεb-itt ay Abeḥri” then “Yeḥzen Lwad Ɛisi”. "
+        "Eight songs, including “Ay adrar n At Yiraten” and “Ad neṛṛeẓ wala ad neknu”.",
+    ),
+    "Tirgin": (
+        "Paru en 1982 chez Triomphe Musique, « Tirgin » contient le titre éponyme, près de douze minutes en trois parties. "
+        "On y trouve aussi « Ru ay ul » et « Kumiṣaṛ ».",
+        "Released in 1982 on Triomphe Musique, “Tirgin” contains the title track, nearly twelve minutes in three parts. "
+        "It also includes “Ru ay ul” and “Kumiṣaṛ”.",
+    ),
+    "Tamsalt n Sliman": (
+        "Hommage à Slimane Azem, mort en exil en 1983, « Tamsalt n Sliman » paraît chez Éditions Agraw. "
+        "Il contient notamment « Allah wakbar » et le titre éponyme.",
+        "A tribute to Slimane Azem, who died in exile in 1983, “Tamsalt n Sliman” was released on Éditions Agraw. "
+        "It includes “Allah wakbar” and the title track.",
+    ),
+    "A Tarwa n Lḥif": (
+        "Paru en 1984 chez Disco Laser, « A Tarwa n Lḥif » contient « Monsieur le Président », signé Masin U Harun, "
+        "et « Igujilen ».",
+        "Released in 1984 on Disco Laser, “A Tarwa n Lḥif” includes “Monsieur le Président”, signed Masin U Harun, "
+        "and “Igujilen”.",
+    ),
+    "Dda Ḥemmu": (
+        "Paru en 1985 chez Azwaw, « Dda Ḥemmu » est l’un des deux albums de cette année-là. "
+        "Huit chansons, dont « Asɣeṛsif », « Zzher-iw » et « Lgirra n Skendriya ».",
+        "Released in 1985 on Azwaw, “Dda Ḥemmu” is one of the two albums from that year. "
+        "Eight songs, including “Asɣeṛsif”, “Zzher-iw” and “Lgirra n Skendriya”.",
+    ),
+    "Lbabuṛ": (
+        "Second album de 1985, « Lbabuṛ » (aussi écrit « Lvavuṛ ») forme un diptyque plus sombre avec « Dda Ḥemmu ». "
+        "Huit chansons, dont « Imɣeṛṛeq » et « Tadukli ».",
+        "The second album of 1985, “Lbabuṛ” (also written “Lvavuṛ”) forms a darker diptych with “Dda Ḥemmu”. "
+        "Eight songs, including “Imɣeṛṛeq” and “Tadukli”.",
+    ),
+    "Les Deux Compères": (
+        "« Les Deux Compères » revient sur le rapprochement de 1985 entre Hocine Aït Ahmed et Ahmed Ben Bella, que Matoub "
+        "refusait ; cet album lui vaut d’être traité de « fasciste » dans Libération. Publié en Algérie en 1986, il paraît "
+        "en France l’année suivante chez GCC.",
+        "“Les Deux Compères” addresses the 1985 rapprochement between Hocine Aït Ahmed and Ahmed Ben Bella, which Matoub "
+        "rejected; the album earned him the label “fascist” in Libération. Released in Algeria in 1986, it came out in "
+        "France the following year on GCC.",
+    ),
+    "Err-as Tili": (
+        "Également connu sous le titre « Tamurt-iw », « Err-as Tili » contient « Aɛsekṛi », adapté de Boris Vian. "
+        "Sept chansons, dont « A tamurt-iw » et « Yir aqbayli ».",
+        "Also known as “Tamurt-iw”, “Err-as Tili” includes “Aɛsekṛi”, adapted from Boris Vian. "
+        "Seven songs, including “A tamurt-iw” and “Yir aqbayli”.",
+    ),
+    "Tissirt n Ndama": (
+        "Paru en 1987, « Tissirt n Ndama » contient notamment « Sseḥseb » et « Tensa tafat », repris ici avec sa version "
+        "instrumentale. L’album a été réédité chez Irath Music.",
+        "Released in 1987, “Tissirt n Ndama” includes “Sseḥseb” and “Tensa tafat”, the latter also present here as an "
+        "instrumental version. The album was reissued on Irath Music.",
+    ),
+    "Lmut": (
+        "Paru en 1988, « Lmut » contient « Tidet yeffren », un hommage à Slimane Azem. "
+        "Il a été réédité en CD chez Azwaw avec « Dda Ḥemmu ».",
+        "Released in 1988, “Lmut” includes “Tidet yeffren”, a tribute to Slimane Azem. "
+        "It was reissued on CD by Azwaw together with “Dda Ḥemmu”.",
+    ),
+    "Ṛwaḥ Ṛwaḥ": (
+        "Paru en 1988 chez Akbou Music, « Ṛwaḥ Ṛwaḥ » contient « Ad tili lḥaǧa rxiset », un hommage au cheikh Aarab "
+        "Bouyezgaren. Huit chansons, dont « Serreḥ-as ay aḍu » et « Aɣrib ».",
+        "Released in 1988 on Akbou Music, “Ṛwaḥ Ṛwaḥ” includes “Ad tili lḥaǧa rxiset”, a tribute to cheikh Aarab "
+        "Bouyezgaren. Eight songs, including “Serreḥ-as ay aḍu” and “Aɣrib”.",
+    ),
+    "L'ironie du Sort": (
+        "Écrit et enregistré pendant sa convalescence, après avoir été blessé par un gendarme en octobre 1988, "
+        "« L’ironie du Sort » naît dans sa chambre d’hôpital parisienne, guitare à la main. L’album paraît en 1989 "
+        "chez Akbou Music.",
+        "Written and recorded during his convalescence after being shot by a gendarme in October 1988, “L’ironie du Sort” "
+        "was made in his Paris hospital room, guitar in hand. The album was released in 1989 on Akbou Music.",
+    ),
+    "Regard sur l'histoire d'un pays damné": (
+        "Album en deux volumes paru en 1991 chez Triomphe Musique. Le premier volume porte un long morceau éponyme "
+        "d’environ quarante-cinq minutes ; le second s’intitule « Iẓṛi-w ». L’ensemble s’inscrit dans le style chaâbi.",
+        "A two-volume album released in 1991 on Triomphe Musique. The first volume carries a long title piece of about "
+        "forty-five minutes; the second is titled “Iẓṛi-w”. The whole leans on the chaâbi style.",
+    ),
+    "Hymne à BOUDIAF": (
+        "Album en deux volumes paru en 1993 chez Triomphe Musique, avec « Lmeḥna » en second volume. Il est chanté en duo "
+        "avec Nouara et contient « Hymne à Boudiaf » et « Amğazi (Communion avec la patrie) », après une année de retrait.",
+        "A two-volume album released in 1993 on Triomphe Musique, with “Lmeḥna” as the second volume. It is sung in duet "
+        "with Nouara and includes “Hymne à Boudiaf” and “Amğazi (Communion avec la patrie)”, after a year away from the stage.",
+    ),
+    "Kenza": (
+        "Paru en 1994, en pleine décennie noire, « Kenza » est aussi présenté sous le titre « Kenza ou La famille qui avance ». "
+        "La même année, Matoub est enlevé par le GIA le 25 septembre 1994, puis libéré après une mobilisation.",
+        "Released in 1994, in the middle of the Black Decade, “Kenza” is also known as “Kenza ou La famille qui avance”. "
+        "That same year, Matoub was kidnapped by the GIA on 25 September 1994, then freed after a mobilization.",
+    ),
+    "Tiɣṛi n Yemma": (
+        "« Tiɣṛi n Yemma » (La Complainte de ma mère) fait chanter la mère de Matoub sur l’un des morceaux. "
+        "Album en deux volumes — « Asirem » et « Tiɣṛi n Yemma » —, il reprend aussi le classique « Tiɣṛi n tağğalt » "
+        "(La Révolte de la veuve).",
+        "“Tiɣṛi n Yemma” (A Mother’s Lament) has Matoub’s mother singing on one of the tracks. "
+        "A two-volume album — “Asirem” and “Tiɣṛi n Yemma” — it also covers the classic “Tiɣṛi n tağğalt” "
+        "(The Widow’s Revolt).",
+    ),
+    "Au Nom de Tous Les Miens": (
+        "Paru en 1997 chez Blue Silver, « Au nom de tous les miens » se présente en deux volumes, « Semmeḥt-iyi » et "
+        "« Sel kan i dderz ».",
+        "Released in 1997 on Blue Silver, “Au nom de tous les miens” comes in two volumes, “Semmeḥt-iyi” and "
+        "“Sel kan i dderz”.",
+    ),
+    "Lettre Ouverte Aux": (
+        "Dernier album de Matoub, paru quelques semaines après son assassinat le 25 juin 1998 : « Lettre Ouverte Aux… » "
+        "se lit comme un testament. « Tabṛat i lḥekkam » y est construit comme un kacide qui parodie l’hymne national "
+        "Kassaman, et le dernier morceau, « Sers iman-ik », s’adresse à Lounis Aït Menguellet. L’album est publié chez "
+        "Blue Silver et distribué par Virgin France.",
+        "Matoub’s last album, released a few weeks after his assassination on 25 June 1998: “Lettre Ouverte Aux…” reads as "
+        "a testament. “Tabṛat i lḥekkam” is built as a kacide parodying the national anthem Kassaman, and the final track, "
+        "“Sers iman-ik”, addresses Lounis Aït Menguellet. The album was released on Blue Silver and distributed by Virgin France.",
+    ),
+}
+
+
+def first_sentence(text: str) -> str:
+    """The opening sentence of a note, used as the meta description's lead."""
+    m = re.match(r"(.+?[.!?])(?:\s|$)", text.strip(), re.S)
+    return m.group(1) if m else text.strip()
+
+
+def album_note(album: Album) -> str:
+    """The factual note shown on the album page, or a plain fallback for an album without one."""
+    note = ALBUM_NOTES.get(album.title)
+    if note:
+        return L(*note)
+    return L(
+        f"« {album.title} » est un album de {ARTIST}" + (f" paru en {album.year}." if album.year else "."),
+        f"“{album.title}” is an album by {ARTIST}" + (f" released in {album.year}." if album.year else "."),
+    )
+
+
+def album_description(album: Album, note: str) -> str:
+    """Meta description: the note's opening fact, then what the page itself offers."""
+    year = f" ({album.year})" if album.year else ""
+    return L(
+        f"{first_sentence(note)} Paroles de l’album « {album.title} »{year}, synchronisées, et lecture en streaming.",
+        f"{first_sentence(note)} Lyrics for the album “{album.title}”{year}, time-synced, with streaming playback.",
+    )
+
+
 def render_album(album: Album) -> str:
     root = UP + "../"
     n_songs = len(album.songs)
-    n_lyr = sum(1 for s in album.songs if s.has_lyrics)
-    n_sync = sum(1 for s in album.songs if s.lrc_lines)
-    vols: list[str] = []
-    for s in album.songs:
-        if s.volume and s.volume not in vols:
-            vols.append(s.volume)
-    first_song = next((s for s in album.songs if s.has_lyrics and s.plain.strip()), None)
-    first_line = ""
-    if first_song:
-        first_line = next((ln.strip() for ln in first_song.plain.splitlines() if ln.strip()), "")
-        if len(first_line) > 90:
-            first_line = first_line[:87].rstrip() + "…"
-
-    note_parts = [
-        L(
-            f"« {album.title} » est un album de {ARTIST}" + (f" paru en {album.year}." if album.year else "."),
-            f"“{album.title}” is an album by {ARTIST}" + (f" released in {album.year}." if album.year else "."),
-        ),
-        L(
-            f"Il réunit {count_songs(n_songs)}"
-            + (f", réparties en {len(vols)} volumes" if len(vols) > 1 else "")
-            + (f", dont {n_lyr} avec paroles" if 0 < n_lyr < n_songs else "")
-            + ".",
-            f"It gathers {count_songs(n_songs)}"
-            + (f", spread over {len(vols)} volumes" if len(vols) > 1 else "")
-            + (f", {n_lyr} of them with lyrics" if 0 < n_lyr < n_songs else "")
-            + ".",
-        ),
-    ]
-    if n_sync:
-        if n_sync == n_songs:
-            note_parts.append(L("Toutes les chansons ont leurs paroles synchronisées.", "All songs have time-synced lyrics."))
-        elif n_sync == 1:
-            note_parts.append(L("Une chanson a ses paroles synchronisées.", "One song has time-synced lyrics."))
-        else:
-            note_parts.append(
-                L(f"{n_sync} chansons ont leurs paroles synchronisées.", f"{n_sync} songs have time-synced lyrics.")
-            )
-    if first_song and first_line:
-        note_parts.append(
-            L(
-                f"La chanson « {first_song.title} » commence par « {first_line} ».",
-                f"The song “{first_song.title}” opens with “{first_line}”.",
-            )
-        )
-    note_text = " ".join(note_parts)
+    note_text = album_note(album)
 
     rows, current, n = [], None, 0
     for s in album.songs:
@@ -1174,14 +1339,7 @@ def render_album(album: Album) -> str:
     year = f"{album.year} · " if album.year else ""
     year_txt = f" ({album.year})" if album.year else ""
     album_url = f"{SITE_URL}{BASE}{album.slug}/"
-    desc = L(
-        f"Les paroles de l’album {album.title}{year_txt} de {ARTIST} : {count_songs(n_songs)}"
-        + (", paroles synchronisées" if n_sync else "")
-        + " et lecture en streaming.",
-        f"Lyrics of the album {album.title}{year_txt} by {ARTIST}: {count_songs(n_songs)}"
-        + (", time-synced lyrics" if n_sync else "")
-        + " and streaming playback.",
-    )
+    desc = album_description(album, note_text)
     body = f"""
 <div class="bleed ahead">
   {cover_link(album.cover_url, "bigcover", album.title, f'data-play-album="{album.index}"', L(f"Pochette de l’album {album.title}", f"{album.title} album cover"))}
@@ -1257,7 +1415,7 @@ def plain_html(text: str) -> str:
     )
 
 
-def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str | None) -> str:
+def render_song(song: Song, listen_url: str | None) -> str:
     album = song.album
     assert album is not None
     root = UP + "../../"
@@ -1342,23 +1500,6 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
         else ""
     )
 
-    pager = ""
-    if prev or nxt:
-        pager = f'<nav class="pager" aria-label="{esc(L("Chanson précédente et suivante", "Previous and next song"))}">'
-        if prev:
-            pager += (
-                f'<a class="prev" href="../{prev.slug}/" rel="prev" '
-                f'title="{esc(L(f"Chanson précédente : {prev.title}", f"Previous song: {prev.title}"))}">'
-                f'← {esc(prev.title)}</a>'
-            )
-        if nxt:
-            pager += (
-                f'<a class="next" href="../{nxt.slug}/" rel="next" '
-                f'title="{esc(L(f"Chanson suivante : {nxt.title}", f"Next song: {nxt.title}"))}">'
-                f'{esc(nxt.title)} →</a>'
-            )
-        pager += "</nav>"
-
     album_meta = album.title + (f" ({album.year})" if album.year else "")
     if song.has_lyrics:
         desc = L(
@@ -1399,7 +1540,6 @@ def render_song(song: Song, prev: Song | None, nxt: Song | None, listen_url: str
 {credit_html}
 {f'<button type="button" class="fsbtn" id="lyrics-full" aria-label="{esc(L("Paroles en plein écran", "Fullscreen lyrics"))}" title="{esc(L("Paroles en plein écran (F)", "Fullscreen lyrics (F)"))}">{ic("expand", "ic i-expand")}{ic("compress", "ic i-compress")}</button>' if has_sync else ""}
 </article>
-{pager}
 """
     song_url = f"{SITE_URL}{BASE}{song.url}"
     return layout(
@@ -1840,12 +1980,10 @@ def build() -> int:
         write(out / "matoub-lounes" / "index.html", render_artist(albums, tracks))
         for album in albums:
             write(out / album.slug / "index.html", render_album(album))
-            for i, song in enumerate(album.songs):
-                prev = album.songs[i - 1] if i > 0 else None
-                nxt = album.songs[i + 1] if i + 1 < len(album.songs) else None
+            for song in album.songs:
                 listen = links.get(song.key)
                 song_dir = out / album.slug / song.slug
-                write(song_dir / "index.html", render_song(song, prev, nxt, listen))
+                write(song_dir / "index.html", render_song(song, listen))
                 if song.has_lyrics:
                     shutil.copyfile(song.plain_path, song_dir / "lyrics.txt")
                 if song.lrc_path:

@@ -130,7 +130,7 @@
     return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   };
 
-  /** Share a link: the system sheet where available, otherwise copy it. */
+  /** Share a link: the system share sheet when the browser offers one, otherwise copy it. */
   async function shareLink(url, title, copied) {
     try {
       if (navigator.share) { await navigator.share({ title, url }); return; }
@@ -941,13 +941,14 @@
   });
   document.querySelector("[data-focus-search]").addEventListener("click", () => input.focus());
 
-  // the home search tip stays out of the way until someone starts to search
+  // the search tip sits under the bar and stays out of the way until someone searches
   const tip = $("search-tip");
-  const showTip = () => { if (tip) tip.hidden = false; };
-  const hideTip = () => { if (tip) tip.hidden = true; };
-  input.addEventListener("focus", showTip);
-  input.addEventListener("input", showTip);
-  input.addEventListener("blur", () => { if (!input.value) hideTip(); });
+  function syncTip() {
+    if (tip) tip.hidden = !(document.activeElement === input || input.value.trim() !== "");
+  }
+  input.addEventListener("focus", syncTip);
+  input.addEventListener("input", syncTip);
+  input.addEventListener("blur", syncTip);
 
   /* ================================================================== *
    * Navigation: swap #view instead of reloading, so audio never stops.
@@ -992,6 +993,7 @@
     if (token !== navToken) return;
     backup = null;
     input.value = "";
+    if (tip) tip.hidden = true;
     if (push) history.pushState(null, "", path + u.hash);
     view.innerHTML = page.html;
     document.title = page.title;
