@@ -142,6 +142,30 @@
     }
   }
 
+  /** Copy text: the clipboard API when available, a hidden textarea otherwise. */
+  async function copyText(text, okMsg, promptMsg) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        toast(okMsg);
+        return;
+      }
+    } catch (e) { /* fall through to the textarea */ }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-1000px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { /* no clipboard at all */ }
+    ta.remove();
+    if (ok) toast(okMsg);
+    else window.prompt(promptMsg, text);
+  }
+
   /* ================================================================== *
    * Search helpers (Kabyle-friendly: ɣ→gh, ɛ/ε→3, underdots ignored)
    * ================================================================== */
@@ -918,7 +942,8 @@
           return (
             `<div class="srow"><button class="rplay" type="button" data-play-track="${e.s.i}" aria-label="${tr("Lire", "Play")} ${escapeHtml(e.s.t)}">${icon("play")}</button>` +
             `<a class="rlink" href="${escapeHtml(SITE + e.s.u)}"><span class="rt">${highlight(e.title, terms)}</span>` +
-            `<span class="ra">${escapeHtml(e.s.a)}${e.s.y ? " · " + e.s.y : ""}</span>${snippet}</a></div>`
+            `<span class="ra">${escapeHtml(e.s.a)}${e.s.y ? " · " + e.s.y : ""}</span>${snippet}</a>` +
+            `<span class="rdur" title="${tr("Durée", "Duration")}">${fmt(TRACKS[e.s.i].d)}</span></div>`
           );
         }).join("");
     }
@@ -1078,6 +1103,12 @@
       const all = TRACKS.map((_, i) => i);
       P.shuffle = false;
       playTrack(0, all);
+    } else if (t.closest("[data-random-song]")) {
+      if (!TRACKS.length) return;
+      go(trackUrl(Math.floor(Math.random() * TRACKS.length)));
+    } else if (t.closest("[data-random-album]")) {
+      if (!LIB.albums.length) return;
+      go(albumUrl(Math.floor(Math.random() * LIB.albums.length)));
     } else if ((b = t.closest("[data-play-track]"))) {
       const wrap = b.closest("[data-results]");
       const q = wrap ? wrap.dataset.results.split(",").map(Number) : null;
@@ -1129,6 +1160,20 @@
         shareLink(url, title, t > 2 ? tr("Lien copié, s’ouvre à " + fmt(t) + ".", "Link copied, opens at " + fmt(t) + ".") : tr("Lien copié.", "Link copied."));
       });
     }
+    const copyBtn = $("song-copy");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", () => {
+        const plain = $("lyrics-plain");
+        if (!plain) return;
+        const body = [...plain.querySelectorAll("p")]
+          .map((p) => [...p.childNodes].map((n) => (n.nodeName === "BR" ? "\n" : n.textContent)).join(""))
+          .join("\n\n");
+        const title = TRACKS[i].t + " · " + LIB.albums[TRACKS[i].a].t;
+        copyText(title + "\n\n" + body, tr("Paroles copiées.", "Lyrics copied."), tr("Copier les paroles", "Copy the lyrics"));
+      });
+    }
+    const printBtn = $("song-print");
+    if (printBtn) printBtn.addEventListener("click", () => window.print());
     // a shared link like …/song/?t=63 opens ready to play from that moment
     if (!sharedUsed) {
       sharedUsed = true;

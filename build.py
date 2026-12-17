@@ -126,12 +126,12 @@ def fmt_time(seconds: float) -> str:
 
 
 def fmt_total(seconds: float) -> str:
-    """Album or queue length in words: 37 min, 1 h 32 min."""
+    """Album or queue length in words: 37 min, 1 h 32 min (non-breaking spaces)."""
     minutes = int(seconds // 60)
     h, m = divmod(minutes, 60)
     if h:
-        return f"{h} h {m:02d} min"
-    return f"{m} min" if m else L("moins d’une minute", "under 1 min")
+        return f"{h}\u00a0h\u00a0{m:02d}\u00a0min"
+    return f"{m}\u00a0min" if m else L("moins d’une minute", "under 1\u00a0min")
 
 
 # --------------------------------------------------------------------------- #
@@ -450,6 +450,8 @@ _ICONS = {
     "expand": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></g>',
     "help": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></g>',
     "share": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></g>',
+    "copy": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></g>',
+    "print": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7"/></g>',
     "info": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></g>',
     "close": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></g>',
     "plus": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></g>',
@@ -662,6 +664,7 @@ def layout(
 <link rel="icon" type="image/png" sizes="192x192" href="{root}assets/icons/icon-192.png">
 <link rel="apple-touch-icon" href="{root}assets/icons/apple-touch-icon.png">
 <link rel="manifest" href="{root}manifest.webmanifest">
+<link rel="search" type="application/opensearchdescription+xml" title="{esc(site_name)}" href="{root}opensearch.xml">
 {ld}
 <script>(function(){{try{{var d=document.documentElement,q=new URLSearchParams(location.search).get("tv"),k="ml-tv";if(q==="1"||q==="0")localStorage.setItem(k,q);var v=localStorage.getItem(k);if(v===null)v=/(SMART-?TV|Tizen|Web0S|webOS|NetCast|HbbTV|AFT[A-Z]|BRAVIA|AndroidTV|Android TV|GoogleTV|CrKey|Roku|VIDAA|PhilipsTV|Viera)/i.test(navigator.userAgent)?"1":"0";if(v==="1")d.classList.add("tv")}}catch(e){{}}}})()</script>
 <link rel="stylesheet" href="{root}assets/style.css">
@@ -770,7 +773,7 @@ def render_home(albums: list[Album]) -> str:
         f'<a class="card-link" href="{a.slug}/">'
         f'{cover_img(a.cover_url, "card-cover", L(f"Pochette de l’album {a.title}", f"{a.title} album cover"))}'
         f'<span class="ctitle">{esc(a.title)}</span>'
-        f'<span class="csub">{a.year or ""} · {count_songs(len(a.songs))}</span></a>'
+        f'<span class="csub">{a.year or ""} · {count_songs(len(a.songs))} · {esc(fmt_total(sum(s.duration for s in a.songs)))}</span></a>'
         f'<button class="cardplay" type="button" data-play-album="{a.index}" aria-label="{esc(L(f"Écouter {a.title}", f"Play {a.title}"))}">{ic("play")}</button></div>'
         for a in albums
     )
@@ -781,10 +784,14 @@ def render_home(albums: list[Album]) -> str:
   <h1 class="big">{esc(ARTIST)}</h1>
   <p class="ameta">{count_albums(len(albums))} · {count_songs(total)}{span}</p>
   <div class="actions">
-    <button class="btn" type="button" data-shuffle-all>{ic("shuffle")} {L("Chansons aléatoires", "Shuffle songs")}</button>
-    <button class="btn ghost" type="button" data-shuffle-albums title="{L("Jouer tous les albums dans un ordre aléatoire", "Play every album, in a random album order")}">{ic("disc")} {L("Albums aléatoires", "Shuffle albums")}</button>
+    <button class="btn" type="button" data-shuffle-all>{ic("shuffle")} {L("Lecture aléatoire", "Shuffle play")}</button>
+    <button class="btn ghost" type="button" data-shuffle-albums title="{L("Jouer tous les albums dans un ordre aléatoire", "Play every album, in a random album order")}">{ic("disc")} {L("Mélanger les albums", "Shuffle albums")}</button>
     <button class="btn ghost" type="button" data-play-all>{ic("play")} {L("Écouter dans l’ordre", "Play in order")}</button>
     <a class="btn ghost" href="{UP}{ALL_ZIP}" download="{ALL_ZIP}">{ic("download")} {L("Télécharger toutes les paroles", "Download all lyrics")}</a>
+  </div>
+  <div class="actions discover">
+    <button class="btn ghost" type="button" data-random-song title="{L("Ouvrir une chanson au hasard", "Open a random song")}">{ic("shuffle")} {L("Chanson au hasard", "Random song")}</button>
+    <button class="btn ghost" type="button" data-random-album title="{L("Ouvrir un album au hasard", "Open a random album")}">{ic("disc")} {L("Album au hasard", "Random album")}</button>
   </div>
   <p class="lede">{L(
       "L’intégralité des paroles de Matoub Lounès en un seul endroit : tous ses albums et leurs chansons, avec les paroles en kabyle et leur synchronisation pour suivre chaque chanson. Tout s’écoute directement dans le navigateur, sans compte ; les paroles s’emportent en fichier ou se consultent hors ligne.",
@@ -988,7 +995,7 @@ def render_artist(albums: list[Album], tracks: list[Song]) -> str:
     albums_html = "".join(
         f'<li><a href="{root}{BASE}{a.slug}/">'
         f'{cover_img(a.cover_url, "artist-cover", L(f"Pochette de {a.title}", f"{a.title} album cover"))}'
-        f'<span><strong>{esc(a.title)}</strong><small>{a.year or ""}{" · " if a.year else ""}{count_songs(len(a.songs))}</small></span></a></li>'
+        f'<span><strong>{esc(a.title)}</strong><small>{a.year or ""}{" · " if a.year else ""}{count_songs(len(a.songs))} · {esc(fmt_total(sum(s.duration for s in a.songs)))}</small></span></a></li>'
         for a in albums
     )
     ext_links = [
@@ -1125,15 +1132,21 @@ ALBUM_NOTES: dict[str, tuple[str, str]] = {
     ),
     "Attwaliɣ": (
         "Paru en 1980 chez Triomphe Musique, l’année du Printemps berbère, « Attwaliɣ » porte « Tilelli » (Liberté), "
-        "l’un de ses titres emblématiques.",
+        "l’un de ses titres emblématiques. Aux côtés de Matoub (chant, mandole), on y entend Sid Ali (banjo), "
+        "Hachemi Bellali (basse), Arezki Baroudi (batterie, direction artistique, arrangements, bendir, percussions), "
+        "Lahouari Bennedjadi (piano électrique) et Abdellah (derbouka).",
         "Released in 1980 on Triomphe Musique, the year of the Berber Spring, “Attwaliɣ” carries “Tilelli” (Freedom), "
-        "one of his emblematic songs.",
+        "one of his emblematic songs. Alongside Matoub (vocals, mandola) are Sid Ali (banjo), Hachemi Bellali (bass), "
+        "Arezki Baroudi (drums, artistic direction, arrangements, bendir, percussion), Lahouari Bennedjadi (electric piano) "
+        "and Abdellah (darbouka).",
     ),
     "Récital à l'Olympia 80 (JSK)": (
         "Enregistré en avril 1980 à l’Olympia de Paris et publié chez FMD, ce récital est resté célèbre pour la tenue "
-        "militaire que Matoub portait ce soir-là, en solidarité avec la Kabylie.",
+        "militaire que Matoub portait ce soir-là, en solidarité avec la Kabylie. Il est accompagné par Arezki Baroudi "
+        "(batterie, direction artistique, arrangements), Hachemi Bellali (basse) et Rabah Khalfa (percussions).",
         "Recorded in April 1980 at the Olympia in Paris and released on FMD, this recital is remembered for the military "
-        "fatigues Matoub wore that evening in solidarity with Kabylie.",
+        "fatigues Matoub wore that evening in solidarity with Kabylie. He is accompanied by Arezki Baroudi (drums, artistic "
+        "direction, arrangements), Hachemi Bellali (bass) and Rabah Khalfa (percussion).",
     ),
     "Ass-agi Lliɣ": (
         "Paru en 1981, « Ass-agi Lliɣ » fait partie des trois albums que Matoub publie cette année-là.",
@@ -1188,10 +1201,12 @@ ALBUM_NOTES: dict[str, tuple[str, str]] = {
         "The album was reissued on Irath Music.",
     ),
     "Lmut": (
-        "Paru en 1988, « Lmut » contient « Tidet yeffren », un hommage à Slimane Azem. "
-        "Il a été réédité en CD chez Azwaw avec « Dda Ḥemmu ».",
-        "Released in 1988, “Lmut” includes “Tidet yeffren”, a tribute to Slimane Azem. "
-        "It was reissued on CD by Azwaw together with “Dda Ḥemmu”.",
+        "Paru en 1988, « Lmut » contient « Tidet yeffren », un hommage à Slimane Azem. Il a été réédité en CD chez Azwaw "
+        "avec « Dda Ḥemmu ». Aux crédits : Arezki Baroudi (batterie, direction artistique, arrangements), Hachemi Bellali "
+        "(basse), Rabah Khalfa (darbouka, bendir, percussions), Matoub (textes, musique, chant, mandole) et Idir à la production.",
+        "Released in 1988, “Lmut” includes “Tidet yeffren”, a tribute to Slimane Azem. It was reissued on CD by Azwaw "
+        "together with “Dda Ḥemmu”. Credits: Arezki Baroudi (drums, artistic direction, arrangements), Hachemi Bellali "
+        "(bass), Rabah Khalfa (darbouka, bendir, percussion), Matoub (lyrics, music, vocals, mandola) and Idir as producer.",
     ),
     "Ṛwaḥ Ṛwaḥ": (
         "Paru en 1988 chez Akbou Music, « Ṛwaḥ Ṛwaḥ » contient « Ad tili lḥaǧa rxiset », un hommage au cheikh Aarab Bouyezgaren.",
@@ -1206,15 +1221,21 @@ ALBUM_NOTES: dict[str, tuple[str, str]] = {
     ),
     "Regard sur l'histoire d'un pays damné": (
         "Album en deux volumes paru en 1991 chez Triomphe Musique : « Regard sur l’histoire d’un pays damné » "
-        "et « Iẓṛi-w ». L’ensemble s’inscrit dans le style chaâbi.",
+        "et « Iẓṛi-w ». L’ensemble s’inscrit dans le style chaâbi. Autour de Matoub (textes, musique, mandole, direction "
+        "artistique), on entend Rabah Khalfa (darbouka, bendir, percussions), Kader et Allawa Bahlouli (banjo, guitare), "
+        "Hamid M (flûte), Mokadem Ghobrini (violone), Rachid Mesbahi (mandole, chœurs), Youcef Abdjaoui et Fodil.L (chœurs).",
         "A two-volume album released in 1991 on Triomphe Musique: “Regard sur l’histoire d’un pays damné” "
-        "and “Iẓṛi-w”. The whole leans on the chaâbi style.",
+        "and “Iẓṛi-w”. The whole leans on the chaâbi style. Around Matoub (lyrics, music, mandola, artistic direction) "
+        "are Rabah Khalfa (darbouka, bendir, percussion), Kader and Allawa Bahlouli (banjo, guitar), Hamid M (flute), "
+        "Mokadem Ghobrini (violone), Rachid Mesbahi (mandola, backing vocals), Youcef Abdjaoui and Fodil.L (backing vocals).",
     ),
     "Hymne à BOUDIAF": (
         "Album en deux volumes paru en 1993 chez Triomphe Musique, avec « Lmeḥna » en second volume. Il est chanté en duo "
-        "avec Nouara et son titre rend hommage à Mohammed Boudiaf, après une année de retrait.",
+        "avec Nouara et son titre rend hommage à Mohammed Boudiaf, après une année de retrait. L’édition CD parue en 1995 "
+        "chez Triomphe Musique comporte un livret de 12 pages avec des notes et une traduction française des paroles.",
         "A two-volume album released in 1993 on Triomphe Musique, with “Lmeḥna” as the second volume. It is sung in duet "
-        "with Nouara, and its title pays tribute to Mohammed Boudiaf, after a year away from the stage.",
+        "with Nouara, and its title pays tribute to Mohammed Boudiaf, after a year away from the stage. The 1995 CD edition "
+        "on Triomphe Musique includes a 12-page booklet with liner notes and a French translation of the lyrics.",
     ),
     "Kenza": (
         "Paru en 1994, en pleine décennie noire, « Kenza » est aussi présenté sous le titre « Kenza ou La famille qui avance ». "
@@ -1246,6 +1267,62 @@ ALBUM_NOTES: dict[str, tuple[str, str]] = {
         "“Sers iman-ik”, addresses Lounis Aït Menguellet. The album was released on Blue Silver and distributed by Virgin France.",
     ),
 }
+
+
+# Where the facts in an album note can be checked. The album's own Discogs or Genius page comes
+# first when one exists; the general discography sources below fill in the rest.
+WIKI_DISCOGRAPHY = "https://fr.wikipedia.org/wiki/Loun%C3%A8s_Matoub#Discographie"
+LOUNES_OEUVRE = "https://lounesmatoub.com/son-oeuvre-matoub/"
+DISCOGS_ARTIST = "https://www.discogs.com/artist/1576157"
+
+ALBUM_SOURCES: dict[str, list[tuple[str, str]]] = {
+    "Attwaliɣ": [("discogs", "https://www.discogs.com/master/2692472-Matoub-Lounes-Atsoualigh")],
+    "Récital à l'Olympia 80 (JSK)": [
+        ("discogs", "https://www.discogs.com/master/3240394-Matoub-Lounes-R%C3%A9cital-%C3%80-LOlympia-1980-Concert-Live")
+    ],
+    "Sleεb-itt ay Abeḥri": [
+        ("discogs", "https://www.discogs.com/master/2692574-Matoub-Lounes-Sslavits-Ayavehri"),
+        ("genius", "https://genius.com/albums/Matoub-lounes/Sslavits-ayavehri"),
+    ],
+    "Lmut": [("discogs", "https://www.discogs.com/master/2508193-Matoub-Lounes-Lmut")],
+    "L'ironie du Sort": [("genius", "https://genius.com/albums/Matoub-lounes/Lironie-du-sort")],
+    "Regard sur l'histoire d'un pays damné": [
+        ("discogs", "https://www.discogs.com/master/2508733-Matoub-Lounes-Regard-sur-lhistoire-dun-pays-damn%C3%A9")
+    ],
+    "Hymne à BOUDIAF": [
+        ("discogs", "https://www.discogs.com/master/2515321-Matoub-Lounes-en-duo-avec-Nouara-Communion-avec-la-patrie")
+    ],
+    "Kenza": [("genius", "https://genius.com/albums/Matoub-lounes/Kenza")],
+    "Tiɣṛi n Yemma": [("discogs", "https://www.discogs.com/release/7927000-Matoub-Lounes-TirRI-G-Gemma")],
+    "Au Nom de Tous Les Miens": [("genius", "https://genius.com/albums/Matoub-lounes/Au-nom-de-tous-les-miens")],
+    "Lettre Ouverte Aux": [
+        ("discogs", "https://www.discogs.com/release/22145047-Matoub-Lounes-Lettre-Ouverte-Aux"),
+        ("genius", "https://genius.com/albums/Matoub-lounes/Lettre-ouverte-aux"),
+    ],
+}
+
+DEFAULT_ALBUM_SOURCES = [
+    ("wiki", WIKI_DISCOGRAPHY),
+    ("discogs", DISCOGS_ARTIST),
+    ("lounes", LOUNES_OEUVRE),
+]
+
+
+def source_label(key: str) -> str:
+    return {
+        "wiki": L("Wikipédia", "Wikipedia"),
+        "discogs": "Discogs",
+        "genius": "Genius",
+        "lounes": "lounesmatoub.com",
+    }[key]
+
+
+def album_sources(album: Album) -> list[tuple[str, str]]:
+    """(label, url) references for the album note, with no repeated source kind."""
+    specific = ALBUM_SOURCES.get(album.title, [])
+    seen = {key for key, _ in specific}
+    pairs = specific + [(key, url) for key, url in DEFAULT_ALBUM_SOURCES if key not in seen]
+    return [(source_label(key), url) for key, url in pairs]
 
 
 def first_sentence(text: str) -> str:
@@ -1326,6 +1403,10 @@ def render_album(album: Album) -> str:
     year_txt = f" ({album.year})" if album.year else ""
     album_url = f"{SITE_URL}{BASE}{album.slug}/"
     desc = album_description(album, note_text)
+    sources_html = " · ".join(
+        f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(label)}</a>'
+        for label, url in album_sources(album)
+    )
     body = f"""
 <div class="bleed ahead">
   {cover_link(album.cover_url, "bigcover", album.title, f'data-play-album="{album.index}"', L(f"Pochette de l’album {album.title}", f"{album.title} album cover"))}
@@ -1344,6 +1425,7 @@ def render_album(album: Album) -> str:
   {f'<a class="dlbtn" href="{esc(album.archive_url)}" target="_blank" rel="noopener noreferrer" title="{esc(L("Ouvrir cet album sur l’Internet Archive", "Open this album on the Internet Archive"))}">{ic("external")} Internet Archive</a>' if album.archive_url else ""}
 </div>
 <p class="album-note">{esc(note_text)}</p>
+<p class="album-src">{L("Sources : ", "Sources: ")}{sources_html}</p>
 <div class="tracks">{''.join(rows)}</div>
 """
     return layout(
@@ -1479,6 +1561,12 @@ def render_song(song: Song, listen_url: str | None) -> str:
     first_line = next((ln.strip() for ln in song.plain.split("\n") if ln.strip()), "")
     if len(first_line) > 90:
         first_line = first_line[:87].rstrip() + "…"
+    copy_print = (
+        f'<button type="button" class="dlbtn" id="song-copy" title="{esc(L("Copier les paroles en texte simple", "Copy the plain lyrics"))}">{ic("copy")} {L("Copier les paroles", "Copy lyrics")}</button>'
+        f'<button type="button" class="dlbtn" id="song-print" title="{esc(L("Imprimer les paroles", "Print the lyrics"))}">{ic("print")} {L("Imprimer", "Print")}</button>'
+        if song.has_lyrics
+        else ""
+    )
     credit = song.lrc_tags.get("by")
     credit_html = (
         f'<p class="credit">{L(f"Synchronisation par {esc(credit)}.", f"Timings by {esc(credit)}.")}</p>'
@@ -1518,6 +1606,7 @@ def render_song(song: Song, listen_url: str | None) -> str:
   {tools_toggle}
   <span class="grow"></span>
   <button type="button" class="dlbtn" id="song-share" title="{esc(L("Copier un lien vers cette chanson (Maj-clic pour inclure le moment en cours)", "Copy a link to this song (Shift-click to include the current moment)"))}">{ic("share")} {L("Partager", "Share")}</button>
+  {copy_print}
   <span class="dls">{"".join(downloads)}</span>
 </div>
 {tools}
@@ -1791,6 +1880,18 @@ def render_404(albums: list[Album]) -> str:
 
 def write_discovery_files(albums: list[Album], tracks: list[Song]) -> None:
     """robots.txt, sitemap.xml, a themed 404, the web app manifest, and the offline service worker."""
+    write(
+        OUT_DIR / "opensearch.xml",
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n'
+        "  <ShortName>Matoub Lounès</ShortName>\n"
+        "  <Description>Rechercher un titre ou des paroles de Matoub Lounès</Description>\n"
+        "  <InputEncoding>UTF-8</InputEncoding>\n"
+        f'  <Url type="text/html" template="{esc(SITE_URL)}?q={{searchTerms}}"/>\n'
+        "  <Language>fr</Language>\n"
+        "  <Language>en</Language>\n"
+        "</OpenSearchDescription>\n",
+    )
     write(
         OUT_DIR / "sitemap.xml",
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
