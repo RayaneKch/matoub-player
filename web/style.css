@@ -406,7 +406,7 @@ kbd { font: inherit; font-size: .85em; padding: .05rem .4rem; border: 1px solid 
 .volhead { margin: .9rem 0 .1rem; padding: .25rem .9rem 0; font-size: .68rem; line-height: 1.2; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); font-weight: 600; border-top: 1px solid var(--line); }
 .tracks > .volhead:first-child { border-top: 0; margin-top: .2rem; }
 .trow {
-  display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto auto; align-items: center; gap: .4rem; padding: .55rem .9rem;
+  display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto auto auto; align-items: center; gap: .4rem; padding: .55rem .9rem;
   border-radius: 6px; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
 }
 .trow:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
@@ -431,6 +431,7 @@ kbd { font: inherit; font-size: .85em; padding: .05rem .4rem; border: 1px solid 
 .trow:hover .tlyr, .tlyr:focus-visible, .trow.is-current .tlyr { opacity: 1; }
 .tlyr:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 12%, transparent); text-decoration: none; }
 @media (hover: none) { .tlyr { opacity: 1; } }
+.tdur { min-width: 2.9rem; text-align: right; font-size: .84rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* ---------- search ---------- */
 .sres { padding-top: .6rem; }

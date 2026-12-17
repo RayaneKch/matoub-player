@@ -124,6 +124,15 @@ def fmt_time(seconds: float) -> str:
     return f"{s // 60}:{s % 60:02d}"
 
 
+def fmt_total(seconds: float) -> str:
+    """Album or queue length in words: 37 min, 1 h 32 min."""
+    minutes = int(seconds // 60)
+    h, m = divmod(minutes, 60)
+    if h:
+        return f"{h} h {m:02d} min"
+    return f"{m} min" if m else L("moins d’une minute", "under 1 min")
+
+
 # --------------------------------------------------------------------------- #
 # LRC parsing
 # --------------------------------------------------------------------------- #
@@ -153,7 +162,8 @@ def parse_lrc(text: str) -> tuple[dict[str, str], list[tuple[float, str]]]:
 
 
 def parse_length(value: str | None) -> int | None:
-    m = re.fullmatch(r"(\d+):(\d{1,2})(?:\.\d+)?", value or "")
+    # One file has "4;44" instead of "4:44"; accept the typo rather than lose the duration.
+    m = re.fullmatch(r"(\d+)[:;](\d{1,2})(?:\.\d+)?", value or "")
     return int(m.group(1)) * 60 + int(m.group(2)) if m else None
 
 
@@ -207,7 +217,9 @@ class Song:
     def duration(self) -> float:
         last = self.lrc_lines[-1][0] if self.lrc_lines else 0
         length = parse_length(self.lrc_tags.get("length")) or self.length
-        return float(max(length or 0, last + 5)) if length else last + 15
+        if length:
+            return float(length)
+        return float(last + 15) if self.lrc_lines else 0.0
 
 
 @dataclass
@@ -982,10 +994,7 @@ def render_artist(albums: list[Album], tracks: list[Song]) -> str:
         ("https://fr.wikipedia.org/wiki/Loun%C3%A8s_Matoub", L("Wikipédia en français", "French Wikipedia")),
         ("https://en.wikipedia.org/wiki/Loun%C3%A8s_Matoub", L("Wikipédia en anglais", "English Wikipedia")),
         ("https://kab.wikipedia.org/wiki/Lwennas_Me%C9%9B%E1%B9%ADub", L("Wikipédia en kabyle", "Kabyle Wikipedia")),
-        ("https://www.wikidata.org/wiki/Q524362", "Wikidata (Q524362)"),
-        ("https://musicbrainz.org/artist/e2af3275-06f0-482f-b687-ff9f24b40aff", "MusicBrainz"),
         ("https://www.discogs.com/artist/1576157", "Discogs"),
-        ("https://www.imdb.com/name/nm0522033/", "IMDb"),
     ]
     ext_html = "".join(
         f'<li><a href="{url}" target="_blank" rel="noopener noreferrer">{esc(label)}</a></li>'
@@ -1080,106 +1089,81 @@ def volume_label(vol: str) -> str:
 
 
 # What makes each album worth opening: first release, label, credits, guests, the moment it was
-# written in, the song it is remembered for. Facts only, checked against the discography, Discogs,
-# MusicBrainz and the French Wikipedia article; where a label could not be confirmed it is left out.
+# written in, a tribute or a guest feature when there is one. Facts only, checked against the
+# discography, Discogs, MusicBrainz and the French Wikipedia article; where a label could not be
+# confirmed it is left out.
 ALBUM_NOTES: dict[str, tuple[str, str]] = {
     "Ay Izem": (
         "Premier album de Matoub Lounès, enregistré en France en 1977 et paru en 1978 chez Azwaw. "
-        "Idir prête sa voix au titre d’ouverture, « Ay izem » (Ô lion), avant que Matoub ne reprenne le chant. "
-        "Huit chansons, dont « Tagrawla » et « Aql-aɣ di Tizi Wezzu ».",
+        "Idir prête sa voix au titre d’ouverture, « Ay izem » (Ô lion), avant que Matoub ne reprenne le chant.",
         "Matoub Lounès’s first album, recorded in France in 1977 and released in 1978 on Azwaw. "
-        "Idir lends his voice to the opening track, “Ay izem” (O lion), before Matoub takes over the singing. "
-        "Eight songs, including “Tagrawla” and “Aql-aɣ di Tizi Wezzu”.",
+        "Idir lends his voice to the opening track, “Ay izem” (O lion), before Matoub takes over the singing.",
     ),
     "Daɛwessu": (
-        "Deuxième album paru en 1978, enregistré lui aussi en France en 1977. "
-        "Six chansons, dont « A yemma ɛzizen » et « Ha-tt-an daɛwessu », qui donne son titre à l’album.",
-        "The second album released in 1978, also recorded in France in 1977. "
-        "Six songs, including “A yemma ɛzizen” and “Ha-tt-an daɛwessu”, which gives the album its title.",
+        "Deuxième album paru en 1978, enregistré lui aussi en France en 1977.",
+        "The second album released in 1978, also recorded in France in 1977.",
     ),
     "A Lḥif Yuran": (
-        "L’un des quatre albums publiés par Matoub en 1979, chez Triomphe Musique. "
-        "Il s’ouvre sur « Azul a mmi-s idurar » et se referme sur le titre éponyme, « A lḥif yuran ».",
-        "One of the four albums Matoub released in 1979, on Triomphe Musique. "
-        "It opens with “Azul a mmi-s idurar” and closes with the title track, “A lḥif yuran”.",
+        "L’un des quatre albums publiés par Matoub en 1979, chez Triomphe Musique.",
+        "One of the four albums Matoub released in 1979, on Triomphe Musique.",
     ),
     "Ay Aḥlili": (
-        "Paru en 1979 chez FMD, « Ay Aḥlili » fait partie des quatre albums de cette année-là. "
-        "Cinq chansons, dont « Gar-aneɣ ur d-yegra usirem » et « Akit ay arrac-nneɣ ».",
-        "Released in 1979 on FMD, “Ay Aḥlili” is one of the four albums from that year. "
-        "Five songs, including “Gar-aneɣ ur d-yegra usirem” and “Akit ay arrac-nneɣ”.",
+        "Paru en 1979 chez FMD, « Ay Aḥlili » fait partie des quatre albums de cette année-là.",
+        "Released in 1979 on FMD, “Ay Aḥlili” is one of the four albums from that year.",
     ),
     "Yekkes-as i Znad Ucekkel": (
         "Publié en 1979 chez Triomphe Musique, l’album porte en sous-titre « L’girra-l’firaq-l’gherba-l’mut » "
-        "(la guerre, la séparation, l’exil, la mort). Six chansons, dont « Ǧeṛǧeṛ yessawel i Luṛis » et le titre éponyme.",
+        "(la guerre, la séparation, l’exil, la mort).",
         "Released in 1979 on Triomphe Musique, the album carries the subtitle “L’girra-l’firaq-l’gherba-l’mut” "
-        "(war, separation, exile, death). Six songs, including “Ǧeṛǧeṛ yessawel i Luṛis” and the title track.",
+        "(war, separation, exile, death).",
     ),
     "Ṛuḥ ay Aqcic": (
-        "L’un des quatre albums de 1979, publié chez Triomphe Musique. "
-        "Dix chansons, dont « Qeḍɛaɣ lyas », « Acengal yezzi » et « Ṛqiq lḥal-iw ».",
-        "One of the four albums of 1979, released on Triomphe Musique. "
-        "Ten songs, including “Qeḍɛaɣ lyas”, “Acengal yezzi” and “Ṛqiq lḥal-iw”.",
+        "L’un des quatre albums de 1979, publié chez Triomphe Musique.",
+        "One of the four albums of 1979, released on Triomphe Musique.",
     ),
     "Attwaliɣ": (
-        "Paru en 1980 chez Triomphe Musique, l’année du Printemps berbère, « Attwaliɣ » contient « Tilelli » (Liberté), "
-        "l’un de ses titres emblématiques. Huit chansons, dont « Xas ṛuḥ » et « Annaɣ iyi-iga ṛṛay-iw ».",
-        "Released in 1980 on Triomphe Musique, the year of the Berber Spring, “Attwaliɣ” includes “Tilelli” (Freedom), "
-        "one of his emblematic songs. Eight songs, including “Xas ṛuḥ” and “Annaɣ iyi-iga ṛṛay-iw”.",
+        "Paru en 1980 chez Triomphe Musique, l’année du Printemps berbère, « Attwaliɣ » porte « Tilelli » (Liberté), "
+        "l’un de ses titres emblématiques.",
+        "Released in 1980 on Triomphe Musique, the year of the Berber Spring, “Attwaliɣ” carries “Tilelli” (Freedom), "
+        "one of his emblematic songs.",
     ),
     "Récital à l'Olympia 80 (JSK)": (
         "Enregistré en avril 1980 à l’Olympia de Paris et publié chez FMD, ce récital est resté célèbre pour la tenue "
-        "militaire que Matoub portait ce soir-là, en solidarité avec la Kabylie. On y entend « JSK », « D aɣṛib » et « Imaziɣen ».",
+        "militaire que Matoub portait ce soir-là, en solidarité avec la Kabylie.",
         "Recorded in April 1980 at the Olympia in Paris and released on FMD, this recital is remembered for the military "
-        "fatigues Matoub wore that evening in solidarity with Kabylie. It includes “JSK”, “D aɣṛib” and “Imaziɣen”.",
+        "fatigues Matoub wore that evening in solidarity with Kabylie.",
     ),
     "Ass-agi Lliɣ": (
-        "Paru en 1981, « Ass-agi Lliɣ » fait partie des trois albums que Matoub publie cette année-là. "
-        "Six chansons, dont « Zhut ay arrac » et le titre éponyme, « Ass-agi lliɣ ».",
-        "Released in 1981, “Ass-agi Lliɣ” is one of the three albums Matoub released that year. "
-        "Six songs, including “Zhut ay arrac” and the title track, “Ass-agi lliɣ”.",
+        "Paru en 1981, « Ass-agi Lliɣ » fait partie des trois albums que Matoub publie cette année-là.",
+        "Released in 1981, “Ass-agi Lliɣ” is one of the three albums Matoub released that year.",
     ),
     "At Yiraten": (
-        "L’un des trois albums de 1981. « At Yiraten » s’ouvre sur « Muggreɣ At Yiraten » et contient notamment "
-        "« Aɛsekṛi » et « A mmi ɛzizen ».",
-        "One of the three albums of 1981. “At Yiraten” opens with “Muggreɣ At Yiraten” and includes "
-        "“Aɛsekṛi” and “A mmi ɛzizen”.",
+        "L’un des trois albums publiés par Matoub en 1981.",
+        "One of the three albums Matoub released in 1981.",
     ),
     "Sleεb-itt ay Abeḥri": (
-        "Album en deux volumes paru en 1981 chez Triomphe Musique : « Sleεb-itt ay Abeḥri » puis « Yeḥzen Lwad Ɛisi ». "
-        "Huit chansons, dont « Ay adrar n At Yiraten » et « Ad neṛṛeẓ wala ad neknu ».",
-        "A two-volume album released in 1981 on Triomphe Musique: “Sleεb-itt ay Abeḥri” then “Yeḥzen Lwad Ɛisi”. "
-        "Eight songs, including “Ay adrar n At Yiraten” and “Ad neṛṛeẓ wala ad neknu”.",
+        "Album en deux volumes paru en 1981 chez Triomphe Musique : « Sleεb-itt ay Abeḥri » puis « Yeḥzen Lwad Ɛisi ».",
+        "A two-volume album released in 1981 on Triomphe Musique: “Sleεb-itt ay Abeḥri” then “Yeḥzen Lwad Ɛisi”.",
     ),
     "Tirgin": (
-        "Paru en 1982 chez Triomphe Musique, « Tirgin » contient le titre éponyme, près de douze minutes en trois parties. "
-        "On y trouve aussi « Ru ay ul » et « Kumiṣaṛ ».",
-        "Released in 1982 on Triomphe Musique, “Tirgin” contains the title track, nearly twelve minutes in three parts. "
-        "It also includes “Ru ay ul” and “Kumiṣaṛ”.",
+        "Paru en 1982 chez Triomphe Musique.",
+        "Released in 1982 on Triomphe Musique.",
     ),
     "Tamsalt n Sliman": (
-        "Hommage à Slimane Azem, mort en exil en 1983, « Tamsalt n Sliman » paraît chez Éditions Agraw. "
-        "Il contient notamment « Allah wakbar » et le titre éponyme.",
-        "A tribute to Slimane Azem, who died in exile in 1983, “Tamsalt n Sliman” was released on Éditions Agraw. "
-        "It includes “Allah wakbar” and the title track.",
+        "Hommage à Slimane Azem, mort en exil en 1983, « Tamsalt n Sliman » paraît chez Éditions Agraw.",
+        "A tribute to Slimane Azem, who died in exile in 1983, “Tamsalt n Sliman” was released on Éditions Agraw.",
     ),
     "A Tarwa n Lḥif": (
-        "Paru en 1984 chez Disco Laser, « A Tarwa n Lḥif » contient « Monsieur le Président », signé Masin U Harun, "
-        "et « Igujilen ».",
-        "Released in 1984 on Disco Laser, “A Tarwa n Lḥif” includes “Monsieur le Président”, signed Masin U Harun, "
-        "and “Igujilen”.",
+        "Paru en 1984 chez Disco Laser, « A Tarwa n Lḥif » contient « Monsieur le Président », signé Masin U Harun.",
+        "Released in 1984 on Disco Laser, “A Tarwa n Lḥif” includes “Monsieur le Président”, signed Masin U Harun.",
     ),
     "Dda Ḥemmu": (
-        "Paru en 1985 chez Azwaw, « Dda Ḥemmu » est l’un des deux albums de cette année-là. "
-        "Huit chansons, dont « Asɣeṛsif », « Zzher-iw » et « Lgirra n Skendriya ».",
-        "Released in 1985 on Azwaw, “Dda Ḥemmu” is one of the two albums from that year. "
-        "Eight songs, including “Asɣeṛsif”, “Zzher-iw” and “Lgirra n Skendriya”.",
+        "Paru en 1985 chez Azwaw, « Dda Ḥemmu » est l’un des deux albums de cette année-là.",
+        "Released in 1985 on Azwaw, “Dda Ḥemmu” is one of the two albums from that year.",
     ),
     "Lbabuṛ": (
-        "Second album de 1985, « Lbabuṛ » (aussi écrit « Lvavuṛ ») forme un diptyque plus sombre avec « Dda Ḥemmu ». "
-        "Huit chansons, dont « Imɣeṛṛeq » et « Tadukli ».",
-        "The second album of 1985, “Lbabuṛ” (also written “Lvavuṛ”) forms a darker diptych with “Dda Ḥemmu”. "
-        "Eight songs, including “Imɣeṛṛeq” and “Tadukli”.",
+        "Second album de 1985, « Lbabuṛ » (aussi écrit « Lvavuṛ ») forme un diptyque plus sombre avec « Dda Ḥemmu ».",
+        "The second album of 1985, “Lbabuṛ” (also written “Lvavuṛ”) forms a darker diptych with “Dda Ḥemmu”.",
     ),
     "Les Deux Compères": (
         "« Les Deux Compères » revient sur le rapprochement de 1985 entre Hocine Aït Ahmed et Ahmed Ben Bella, que Matoub "
@@ -1190,16 +1174,14 @@ ALBUM_NOTES: dict[str, tuple[str, str]] = {
         "France the following year on GCC.",
     ),
     "Err-as Tili": (
-        "Également connu sous le titre « Tamurt-iw », « Err-as Tili » contient « Aɛsekṛi », adapté de Boris Vian. "
-        "Sept chansons, dont « A tamurt-iw » et « Yir aqbayli ».",
-        "Also known as “Tamurt-iw”, “Err-as Tili” includes “Aɛsekṛi”, adapted from Boris Vian. "
-        "Seven songs, including “A tamurt-iw” and “Yir aqbayli”.",
+        "Également connu sous le titre « Tamurt-iw », « Err-as Tili » contient « Aɛsekṛi », adapté de Boris Vian.",
+        "Also known as “Tamurt-iw”, “Err-as Tili” includes “Aɛsekṛi”, adapted from Boris Vian.",
     ),
     "Tissirt n Ndama": (
-        "Paru en 1987, « Tissirt n Ndama » contient notamment « Sseḥseb » et « Tensa tafat », repris ici avec sa version "
-        "instrumentale. L’album a été réédité chez Irath Music.",
-        "Released in 1987, “Tissirt n Ndama” includes “Sseḥseb” and “Tensa tafat”, the latter also present here as an "
-        "instrumental version. The album was reissued on Irath Music.",
+        "Paru en 1987, « Tissirt n Ndama » comporte une version instrumentale de « Tensa tafat ». "
+        "L’album a été réédité chez Irath Music.",
+        "Released in 1987, “Tissirt n Ndama” features an instrumental version of “Tensa tafat”. "
+        "The album was reissued on Irath Music.",
     ),
     "Lmut": (
         "Paru en 1988, « Lmut » contient « Tidet yeffren », un hommage à Slimane Azem. "
@@ -1208,10 +1190,8 @@ ALBUM_NOTES: dict[str, tuple[str, str]] = {
         "It was reissued on CD by Azwaw together with “Dda Ḥemmu”.",
     ),
     "Ṛwaḥ Ṛwaḥ": (
-        "Paru en 1988 chez Akbou Music, « Ṛwaḥ Ṛwaḥ » contient « Ad tili lḥaǧa rxiset », un hommage au cheikh Aarab "
-        "Bouyezgaren. Huit chansons, dont « Serreḥ-as ay aḍu » et « Aɣrib ».",
-        "Released in 1988 on Akbou Music, “Ṛwaḥ Ṛwaḥ” includes “Ad tili lḥaǧa rxiset”, a tribute to cheikh Aarab "
-        "Bouyezgaren. Eight songs, including “Serreḥ-as ay aḍu” and “Aɣrib”.",
+        "Paru en 1988 chez Akbou Music, « Ṛwaḥ Ṛwaḥ » contient « Ad tili lḥaǧa rxiset », un hommage au cheikh Aarab Bouyezgaren.",
+        "Released in 1988 on Akbou Music, “Ṛwaḥ Ṛwaḥ” includes “Ad tili lḥaǧa rxiset”, a tribute to cheikh Aarab Bouyezgaren.",
     ),
     "L'ironie du Sort": (
         "Écrit et enregistré pendant sa convalescence, après avoir été blessé par un gendarme en octobre 1988, "
@@ -1221,16 +1201,16 @@ ALBUM_NOTES: dict[str, tuple[str, str]] = {
         "was made in his Paris hospital room, guitar in hand. The album was released in 1989 on Akbou Music.",
     ),
     "Regard sur l'histoire d'un pays damné": (
-        "Album en deux volumes paru en 1991 chez Triomphe Musique. Le premier volume porte un long morceau éponyme "
-        "d’environ quarante-cinq minutes ; le second s’intitule « Iẓṛi-w ». L’ensemble s’inscrit dans le style chaâbi.",
-        "A two-volume album released in 1991 on Triomphe Musique. The first volume carries a long title piece of about "
-        "forty-five minutes; the second is titled “Iẓṛi-w”. The whole leans on the chaâbi style.",
+        "Album en deux volumes paru en 1991 chez Triomphe Musique : « Regard sur l’histoire d’un pays damné » "
+        "et « Iẓṛi-w ». L’ensemble s’inscrit dans le style chaâbi.",
+        "A two-volume album released in 1991 on Triomphe Musique: “Regard sur l’histoire d’un pays damné” "
+        "and “Iẓṛi-w”. The whole leans on the chaâbi style.",
     ),
     "Hymne à BOUDIAF": (
         "Album en deux volumes paru en 1993 chez Triomphe Musique, avec « Lmeḥna » en second volume. Il est chanté en duo "
-        "avec Nouara et contient « Hymne à Boudiaf » et « Amğazi (Communion avec la patrie) », après une année de retrait.",
+        "avec Nouara et son titre rend hommage à Mohammed Boudiaf, après une année de retrait.",
         "A two-volume album released in 1993 on Triomphe Musique, with “Lmeḥna” as the second volume. It is sung in duet "
-        "with Nouara and includes “Hymne à Boudiaf” and “Amğazi (Communion avec la patrie)”, after a year away from the stage.",
+        "with Nouara, and its title pays tribute to Mohammed Boudiaf, after a year away from the stage.",
     ),
     "Kenza": (
         "Paru en 1994, en pleine décennie noire, « Kenza » est aussi présenté sous le titre « Kenza ou La famille qui avance ». "
@@ -1334,8 +1314,10 @@ def render_album(album: Album) -> str:
             f'{dl}'
             f'<button type="button" class="tqb tmore" data-more="{s.gi}"{dl_data} '
             f'aria-label="{esc(L(f"Plus d’actions pour {s.title}", f"More actions for {s.title}"))}">{ic("more")}</button></span>'
-            f'<a class="tlyr" href="{s.slug}/" aria-label="{esc(lyr_label)}" title="{esc(lyr_title)}">{ic("lyrics")}</a></div>'
+            f'<a class="tlyr" href="{s.slug}/" aria-label="{esc(lyr_label)}" title="{esc(lyr_title)}">{ic("lyrics")}</a>'
+            f'<span class="tdur" title="{esc(L("Durée", "Duration"))}">{esc(fmt_time(s.duration))}</span></div>'
         )
+    total = sum(s.duration for s in album.songs)
     year = f"{album.year} · " if album.year else ""
     year_txt = f" ({album.year})" if album.year else ""
     album_url = f"{SITE_URL}{BASE}{album.slug}/"
@@ -1346,7 +1328,7 @@ def render_album(album: Album) -> str:
   <div class="ahead-text">
     <p class="kind">{L("Album", "Album")}</p>
     <h1 class="big">{esc(album.title)}</h1>
-    <p class="ameta"><strong>{esc(ARTIST)}</strong> · {year}{count_songs(n_songs)}</p>
+    <p class="ameta"><strong>{esc(ARTIST)}</strong> · {year}{count_songs(n_songs)} · {esc(fmt_total(total))}</p>
   </div>
 </div>
 <div class="actions bar">
