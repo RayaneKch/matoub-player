@@ -451,7 +451,6 @@ _ICONS = {
     "help": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></g>',
     "share": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></g>',
     "copy": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></g>',
-    "print": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7"/></g>',
     "info": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></g>',
     "close": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></g>',
     "plus": '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></g>',
@@ -693,7 +692,7 @@ def layout(
       <a class="navlink" href="{home_href}" data-nav="home">{ic("home")}<span>{L("Accueil", "Home")}</span></a>
       <button class="navlink" type="button" data-focus-search>{ic("search")}<span>{L("Rechercher", "Search")}</span></button>
       <a class="navlink" href="{library_href}" data-nav="library">{ic("heart")}<span>{L("Ma bibliothèque", "My library")}</span></a>
-      <a class="navlink" href="{songs_href}" data-nav="songs">{ic("list")}<span>{L("Toutes les chansons", "All songs A–Z")}</span></a>
+      <a class="navlink" href="{songs_href}" data-nav="songs">{ic("list")}<span>{L("Toutes les chansons", "All songs")}</span></a>
       <a class="navlink" href="{artist_href}" data-nav="artist">{ic("person")}<span>{L("L’artiste", "The artist")}</span></a>
       <a class="navlink" href="{about_href}" data-nav="about">{ic("info")}<span>{L("À propos et statistiques", "About &amp; stats")}</span></a>
     </nav>
@@ -752,6 +751,8 @@ def layout(
       </div>
     </div>
     <div class="np-right">
+      <button class="ibtn favbtn" id="np-fav" type="button" aria-pressed="false" aria-label="{L('Ajouter aux favoris', 'Add to favorites')}" title="{L('Ajouter aux favoris', 'Add to favorites')}" disabled>{ic("heart")}</button>
+      <button class="ibtn" id="np-addpl" type="button" aria-label="{L('Ajouter à une playlist', 'Add to playlist')}" title="{L('Ajouter à une playlist', 'Add to playlist')}" disabled>{ic("playlist")}</button>
       <a class="ibtn" id="np-lyrics" href="{home_href}" aria-label="{L('Paroles', 'Lyrics')}" title="{L('Paroles (L)', 'Lyrics (L)')}" aria-disabled="true">{ic("lyrics")}</a>
       <button class="ibtn" id="np-queue" type="button" aria-label="{L('File d’attente', 'Queue')}" aria-pressed="false" title="{L('File d’attente (Q)', 'Queue (Q)')}">{ic("queue")}</button>
       <span class="vol"><button class="volbtn" id="np-mute" type="button" aria-label="{L('Couper le son', 'Mute')}" aria-pressed="false" title="{L('Couper le son (M)', 'Mute (M)')}">{ic("volume", "ic i-vol")}{ic("volume-off", "ic i-muted")}</button><input class="range" id="np-vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="{L('Volume', 'Volume')}"></span>
@@ -806,7 +807,7 @@ def render_home(albums: list[Album]) -> str:
       "L’intégralité des paroles de Matoub Lounès en un seul endroit : tous ses albums et leurs chansons, avec les paroles en kabyle et leur synchronisation pour suivre chaque chanson. Tout s’écoute directement dans le navigateur, sans compte ; les paroles s’emportent en fichier ou se consultent hors ligne.",
       "The complete lyrics of Matoub Lounès in one place: every album and every song, with the lyrics in Kabyle and time-synced lyrics that follow the song. Everything plays right in the browser, with no account; lyrics can be downloaded or kept offline.",
   )}</p>
-  <p class="lede-more"><a href="{UP}{BASE}matoub-lounes/">{L("Découvrir la biographie de Matoub Lounès", "Read the biography of Matoub Lounès")}</a> · <a href="{UP}{BASE}chansons/">{L("Toutes les chansons A–Z", "All songs A–Z")}</a> · <a href="{UP}{BASE}bibliotheque/">{L("Ma bibliothèque", "My library")}</a></p>
+  <p class="lede-more"><a href="{UP}{BASE}matoub-lounes/">{L("Découvrir la biographie de Matoub Lounès", "Read the biography of Matoub Lounès")}</a> · <a href="{UP}{BASE}chansons/">{L("Toutes les chansons", "All songs")}</a> · <a href="{UP}{BASE}bibliotheque/">{L("Ma bibliothèque", "My library")}</a></p>
 </div>
 <div class="sortbar">
   <h2 class="shelf">{L("Albums", "Albums")}</h2>
@@ -946,7 +947,7 @@ def song_alpha_key(title: str) -> str:
 
 
 def render_song_index(albums: list[Album], tracks: list[Song]) -> str:
-    """Every song in alphabetical order, grouped A–Z, with letter jump links."""
+    """Every song, sorted A–Z server-side, with client-side sorting and a letter rail."""
     root = UP + "../"
     index_url = SITE_URL + BASE + "chansons/"
     ordered = sorted(tracks, key=lambda s: (song_alpha_key(s.title), s.title))
@@ -958,24 +959,30 @@ def render_song_index(albums: list[Album], tracks: list[Song]) -> str:
         groups.setdefault(letter, []).append(s)
     letters = sorted([k for k in groups if k != "#"]) + (["#"] if "#" in groups else [])
 
-    nav = "".join(
-        f'<a href="#l-{"other" if k == "#" else k.lower()}">{k} <span>{len(groups[k])}</span></a>' for k in letters
+    rail = "".join(
+        f'<a href="#l-{"other" if k == "#" else k.lower()}" data-letter="{"other" if k == "#" else k.lower()}" '
+        f'aria-label="{esc(L(f"Aller à la lettre {k}", f"Jump to letter {k}") if k != "#" else L("Aller aux autres titres", "Jump to other titles"))}">{k}</a>'
+        for k in letters
     )
     sections = []
     n = 0
     for k in letters:
+        anchor = "other" if k == "#" else k.lower()
         rows = []
         for s in groups[k]:
             n += 1
             album = s.album
             assert album is not None
+            alpha = song_alpha_key(s.title)
             if s.has_lyrics:
                 lyr_ext = "lrc" if s.lrc_path else "txt"
                 dl_data = f' data-dl="{root}{BASE}{album.slug}/{s.slug}/lyrics.{lyr_ext}"'
             else:
                 dl_data = ""
             rows.append(
-                f'<div class="trow irow" data-i="{s.gi}" role="button" tabindex="0" aria-label="{esc(L(f"Lire {s.title}", f"Play {s.title}"))}">'
+                f'<div class="trow irow" data-i="{s.gi}" data-alpha="{esc(alpha)}" data-title="{esc(s.title)}" '
+                f'data-letter="{anchor}" data-album="{album.index}" data-dur="{s.duration:.2f}" '
+                f'role="button" tabindex="0" aria-label="{esc(L(f"Lire {s.title}", f"Play {s.title}"))}">'
                 f'<span class="tn"><span class="num">{n}</span>{ic("play", "ic tplay")}'
                 f'<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></span>'
                 f'<span class="ttitle"><a class="tlink" href="{root}{BASE}{s.url}">{esc(s.title)}</a></span>'
@@ -984,39 +991,56 @@ def render_song_index(albums: list[Album], tracks: list[Song]) -> str:
                 f'<button type="button" class="tqb favbtn" data-fav="{s.gi}" aria-pressed="false" '
                 f'aria-label="{esc(L(f"Ajouter {s.title} aux favoris", f"Add {s.title} to favorites"))}" '
                 f'title="{esc(L("Ajouter aux favoris", "Add to favorites"))}">{ic("heart")}</button>'
+                f'<button type="button" class="tqb" data-addpl="{s.gi}" '
+                f'aria-label="{esc(L(f"Ajouter {s.title} à une playlist", f"Add {s.title} to a playlist"))}" '
+                f'title="{esc(L("Ajouter à une playlist", "Add to playlist"))}">{ic("playlist")}</button>'
                 f'<button type="button" class="tqb tmore" data-more="{s.gi}"{dl_data} '
                 f'aria-label="{esc(L(f"Plus d’actions pour {s.title}", f"More actions for {s.title}"))}">{ic("more")}</button>'
                 f'</span>'
                 f'<span class="tdur" title="{esc(L("Durée", "Duration"))}">{esc(fmt_time(s.duration))}</span></div>'
             )
-        anchor = "other" if k == "#" else k.lower()
         sections.append(
-            f'<section class="alpha-group" id="l-{anchor}">'
+            f'<section class="alpha-group" id="l-{anchor}" data-letter="{anchor}">'
             f'<h2>{k}<span>{len(groups[k])}</span></h2>'
             + "".join(rows)
             + "</section>"
         )
 
     desc = L(
-        f"Toutes les chansons de {ARTIST} par ordre alphabétique : {count_songs(len(tracks))} avec leur album, leur année, leur durée et un lecteur.",
-        f"Every song by {ARTIST} in alphabetical order: {count_songs(len(tracks))} with album, year, duration and a player.",
+        f"Toutes les chansons de {ARTIST} : {count_songs(len(tracks))} avec leur album, leur année, leur durée et un lecteur.",
+        f"Every song by {ARTIST}: {count_songs(len(tracks))} with album, year, duration and a player.",
     )
     site_date = max(build_date(), *(album_date(a) for a in albums))
     body = f"""
 <div class="bleed hero">
   <p class="kind">{L("Index", "Index")}</p>
-  <h1 class="big">{L("Toutes les chansons", "All songs A–Z")}</h1>
-  <p class="ameta">{count_songs(len(tracks))} · {L("par ordre alphabétique", "in alphabetical order")}</p>
+  <h1 class="big">{L("Toutes les chansons", "All songs")}</h1>
+  <p class="ameta">{count_songs(len(tracks))} · {L("triables par titre, album ou durée", "sortable by title, album or duration")}</p>
   <p class="lede">{L(
-      "Parcourez l’intégralité du répertoire de Matoub Lounès de A à Z : chaque titre renvoie à ses paroles synchronisées, et un clic lance la lecture de l’album.",
-      "Browse the complete repertoire of Matoub Lounès from A to Z: every title links to its time-synced lyrics, and one click starts playing the album.",
+      "Parcourez l’intégralité du répertoire de Matoub Lounès : triez les chansons par titre, album ou durée ; chaque titre renvoie à ses paroles synchronisées, et un clic lance la lecture de l’album.",
+      "Browse the complete repertoire of Matoub Lounès: sort songs by title, album or duration; every title links to its time-synced lyrics, and one click starts playing the album.",
   )}</p>
 </div>
-<nav class="alpha-nav" aria-label="{esc(L("Aller à une lettre", "Jump to a letter"))}">{nav}</nav>
-<div class="song-index">{''.join(sections)}</div>
+<div class="sortbar song-sortbar">
+  <h2 class="shelf">{L("Chansons", "Songs")}</h2>
+  <label class="sort">{L("Trier par", "Sort by")}
+    <select id="song-sort" aria-label="{esc(L("Trier les chansons", "Sort songs"))}">
+      <option value="title-asc">{L("Titre · A–Z", "Title · A–Z")}</option>
+      <option value="title-desc">{L("Titre · Z–A", "Title · Z–A")}</option>
+      <option value="album">{L("Album · par année", "Album · by year")}</option>
+      <option value="dur-asc">{L("Durée · croissante", "Duration · shortest first")}</option>
+      <option value="dur-desc">{L("Durée · décroissante", "Duration · longest first")}</option>
+    </select>
+  </label>
+</div>
+<div class="index-layout" id="index-layout">
+  <div class="song-index" id="song-index">{''.join(sections)}</div>
+  <div class="song-flat" id="song-flat" hidden></div>
+  <nav class="alpha-rail" id="alpha-rail" aria-label="{esc(L("Aller à une lettre", "Jump to a letter"))}">{rail}</nav>
+</div>
 """
     return layout(
-        title=L("Toutes les chansons A–Z", "All songs A–Z"),
+        title=L("Toutes les chansons", "All songs"),
         body=body,
         root=root,
         path="chansons/",
@@ -1026,7 +1050,7 @@ def render_song_index(albums: list[Album], tracks: list[Song]) -> str:
             "@graph": [
                 {
                     "@type": "CollectionPage",
-                    "name": L("Toutes les chansons de Matoub Lounès, A à Z", "All songs by Matoub Lounès, A–Z"),
+                    "name": L("Toutes les chansons de Matoub Lounès", "All songs by Matoub Lounès"),
                     "url": index_url,
                     "description": desc,
                     "inLanguage": LANG,
@@ -1048,7 +1072,7 @@ def render_song_index(albums: list[Album], tracks: list[Song]) -> str:
                 },
                 breadcrumbs(
                     (L("Accueil", "Home"), SITE_URL + BASE),
-                    (L("Toutes les chansons A–Z", "All songs A–Z"), index_url),
+                    (L("Toutes les chansons", "All songs"), index_url),
                 ),
             ],
         },
@@ -1589,6 +1613,9 @@ def render_album(album: Album) -> str:
             f'<button type="button" class="tqb favbtn" data-fav="{s.gi}" aria-pressed="false" '
             f'aria-label="{esc(L(f"Ajouter {s.title} aux favoris", f"Add {s.title} to favorites"))}" '
             f'title="{esc(L("Ajouter aux favoris", "Add to favorites"))}">{ic("heart")}</button>'
+            f'<button type="button" class="tqb" data-addpl="{s.gi}" '
+            f'aria-label="{esc(L(f"Ajouter {s.title} à une playlist", f"Add {s.title} to a playlist"))}" '
+            f'title="{esc(L("Ajouter à une playlist", "Add to playlist"))}">{ic("playlist")}</button>'
             f'{dl}'
             f'<button type="button" class="tqb tmore" data-more="{s.gi}"{dl_data} '
             f'aria-label="{esc(L(f"Plus d’actions pour {s.title}", f"More actions for {s.title}"))}">{ic("more")}</button></span>'
@@ -1753,9 +1780,8 @@ def render_song(song: Song, listen_url: str | None) -> str:
     first_line = next((ln.strip() for ln in song.plain.split("\n") if ln.strip()), "")
     if len(first_line) > 90:
         first_line = first_line[:87].rstrip() + "…"
-    copy_print = (
+    copy_btn = (
         f'<button type="button" class="dlbtn" id="song-copy" title="{esc(L("Copier les paroles en texte simple", "Copy the plain lyrics"))}">{ic("copy")} {L("Copier les paroles", "Copy lyrics")}</button>'
-        f'<button type="button" class="dlbtn" id="song-print" title="{esc(L("Imprimer les paroles", "Print the lyrics"))}">{ic("print")} {L("Imprimer", "Print")}</button>'
         if song.has_lyrics
         else ""
     )
@@ -1766,7 +1792,17 @@ def render_song(song: Song, listen_url: str | None) -> str:
         else ""
     )
     quote_btn = (
-        f'<button type="button" class="dlbtn" id="song-quote" aria-pressed="false" title="{esc(L("Choisir une ligne des paroles à citer ou partager", "Pick a lyric line to quote or share"))}">{ic("quote")} {L("Citer", "Quote")}</button>'
+        f'<button type="button" class="dlbtn" id="song-quote" aria-pressed="false" title="{esc(L("Choisir une ou plusieurs lignes des paroles à citer ou partager", "Pick one or more lyric lines to quote or share"))}">{ic("quote")} {L("Citer", "Quote")}</button>'
+        if has_sync
+        else ""
+    )
+    quote_bar = (
+        f'\n<div class="quote-bar" id="quote-bar" hidden>'
+        f'<span class="quote-sel" id="quote-sel">{L("Choisissez une ou plusieurs lignes", "Pick one or more lines")}</span>'
+        f'<span class="grow"></span>'
+        f'<button type="button" class="dlbtn" id="quote-clear" hidden>{L("Effacer", "Clear")}</button>'
+        f'<button type="button" class="dlbtn quote-go" id="quote-go" disabled>{ic("quote")} {L("Citer", "Quote")}</button>'
+        f'</div>'
         if has_sync
         else ""
     )
@@ -1806,10 +1842,11 @@ def render_song(song: Song, listen_url: str | None) -> str:
   <button type="button" class="dlbtn" id="song-share" title="{esc(L("Copier un lien vers cette chanson (Maj-clic pour inclure le moment en cours)", "Copy a link to this song (Shift-click to include the current moment)"))}">{ic("share")} {L("Partager", "Share")}</button>
   {quote_btn}
   <button type="button" class="dlbtn" id="song-addpl" title="{esc(L("Ajouter cette chanson à une playlist", "Add this song to a playlist"))}">{ic("playlist")} {L("Playlist", "Playlist")}</button>
-  {copy_print}
+  {copy_btn}
   <span class="dls">{"".join(downloads)}</span>
 </div>
 {tools}
+{quote_bar}
 {synced_block}
 {plain_block}
 {credit_html}

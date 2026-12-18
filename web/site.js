@@ -114,7 +114,7 @@
   document.querySelectorAll('link[rel="icon"][type="image/png"], link[rel="apple-touch-icon"], link[rel="manifest"], link[rel="search"]').forEach((l) => {
     const h = l.getAttribute("href");
     if (!h || /^(?:[a-z]+:|\/)/i.test(h)) return;
-    l.setAttribute("href", SITE + h.replace(/^(?:\.\.\/)+/, ""));
+    l.setAttribute("href", ROOT + h.replace(/^(?:\.\.?\/)+/, ""));
   });
   const trackUrl = (i) => SITE + TRACKS[i].p;
   const albumUrl = (ai) => SITE + LIB.albums[ai].p;
@@ -394,6 +394,7 @@
     play: $("np-play"), prev: $("np-prev"), next: $("np-next"), shuffle: $("np-shuffle"), repeat: $("np-repeat"),
     range: $("np-range"), cur: $("np-cur"), dur: $("np-dur"), vol: $("np-vol"),
     title: $("np-title"), album: $("np-album"), cover: $("np-cover"), lyrics: $("np-lyrics"), np: $("np"),
+    fav: $("np-fav"), addpl: $("np-addpl"),
   };
 
   const isPlaying = () => (P.mode === "audio" ? !audio.paused && !audio.ended : P.timer.on);
@@ -852,6 +853,12 @@
   if (window.ResizeObserver) new ResizeObserver(refit).observe(el.title.closest(".np-track"));
   function renderTrackInfo() {
     const t = P.cur >= 0 ? TRACKS[P.cur] : null;
+    if (el.fav) {
+      el.fav.disabled = !t;
+      if (t) el.fav.dataset.fav = String(P.cur);
+      else delete el.fav.dataset.fav;
+    }
+    if (el.addpl) el.addpl.disabled = !t;
     if (!t) return;
     const a = LIB.albums[t.a];
     fitText(el.title, t.t);
@@ -859,6 +866,7 @@
     el.lyrics.href = trackUrl(P.cur);
     el.lyrics.hidden = false;
     el.lyrics.removeAttribute("aria-disabled");
+    syncFavs();
     document.title = t.t + " · " + a.t;
     const holder = el.cover;
     if (a.c) {
@@ -924,6 +932,7 @@
   el.play.addEventListener("click", toggle);
   el.next.addEventListener("click", () => advance(false));
   el.prev.addEventListener("click", previous);
+  if (el.addpl) el.addpl.addEventListener("click", () => { if (P.cur >= 0) openPlaylistPicker(P.cur); });
   el.shuffle.addEventListener("click", () => {
     P.shuffle = !P.shuffle;
     buildOrder(P.cur);
@@ -1166,6 +1175,7 @@
     renderStates();
     initSongView();
     initHome();
+    initSongIndex();
     initLibrary();
     renderQueue();
     renderResumeChip();
@@ -1193,6 +1203,11 @@
       e.preventDefault();
       e.stopPropagation();
       toggleFav(+b.dataset.fav);
+      return;
+    } else if ((b = t.closest("[data-addpl]"))) {
+      e.preventDefault();
+      e.stopPropagation();
+      openPlaylistPicker(+b.dataset.addpl);
       return;
     } else if (t.closest("#resume-go")) {
       if (P.cur >= 0) toggle();
@@ -1405,8 +1420,6 @@
         copyText(title + "\n\n" + body, tr("Paroles copiées.", "Lyrics copied."), tr("Copier les paroles", "Copy the lyrics"));
       });
     }
-    const printBtn = $("song-print");
-    if (printBtn) printBtn.addEventListener("click", () => window.print());
     // a shared link like …/song/?t=63 opens ready to play from that moment
     if (!sharedUsed) {
       sharedUsed = true;
@@ -1541,7 +1554,29 @@
     $("offm").addEventListener("click", () => setOffset(P.offset - 0.25));
     $("offp").addEventListener("click", () => setOffset(P.offset + 0.25));
 
-    /* ---- quote mode: pick one synced line to quote, link or save as a card ---- */
+    /* ---- quote mode: pick one or more synced lines to quote, link or save as a card ---- */
+    const selected = new Set();
+    let quoteAnchor = -1;
+    const qBar = $("quote-bar"), qSel = $("quote-sel"), qClear = $("quote-clear"), qGo = $("quote-go");
+    const lineTime = (k) => Math.max(0, times[k] - (P.cur === i ? P.offset : 0));
+    const syncQuoteBar = () => {
+      const n = selected.size;
+      if (qSel) qSel.textContent = n === 0
+        ? tr("Choisissez une ou plusieurs lignes", "Pick one or more lines")
+        : n === 1 ? tr("1 ligne sélectionnée", "1 line selected")
+        : tr(n + " lignes sélectionnées", n + " lines selected");
+      if (qClear) qClear.hidden = n === 0;
+      if (qGo) qGo.disabled = n === 0;
+    };
+    const paintSelection = () => {
+      lines.forEach((l, k) => {
+        if (l.classList.contains("gap")) return;
+        const on = quoting && selected.has(k);
+        l.classList.toggle("qsel", on);
+        if (quoting) l.setAttribute("aria-pressed", String(on));
+      });
+      syncQuoteBar();
+    };
     function setQuoting(on) {
       quoting = !!on && !!lyricsEl;
       if (quoteBtn) {
@@ -1549,15 +1584,52 @@
         quoteBtn.innerHTML = icon("quote") + " " + (quoting ? tr("Terminer", "Done") : tr("Citer", "Quote"));
         quoteBtn.title = quoting
           ? tr("Quitter le mode citation", "Exit quote mode")
-          : tr("Choisir une ligne des paroles à citer ou partager", "Pick a lyric line to quote or share");
+          : tr("Choisir une ou plusieurs lignes des paroles à citer ou partager", "Pick one or more lyric lines to quote or share");
       }
       if (lyricsEl) lyricsEl.classList.toggle("quoting", quoting);
-      lines.forEach((l) => {
+      if (!quoting) { selected.clear(); quoteAnchor = -1; }
+      lines.forEach((l, k) => {
         if (l.classList.contains("gap")) return;
-        if (quoting) { l.setAttribute("tabindex", "0"); l.setAttribute("role", "button"); }
-        else { l.removeAttribute("tabindex"); l.removeAttribute("role"); }
+        if (quoting) {
+          l.setAttribute("tabindex", "0");
+          l.setAttribute("role", "button");
+          l.setAttribute("aria-pressed", String(selected.has(k)));
+        } else {
+          l.removeAttribute("tabindex");
+          l.removeAttribute("role");
+          l.removeAttribute("aria-pressed");
+          l.classList.remove("qsel");
+        }
       });
+      if (qBar) qBar.hidden = !quoting;
+      paintSelection();
     }
+    const toggleLine = (k, shift) => {
+      if (k < 0 || k >= lines.length || lines[k].classList.contains("gap")) return;
+      const turnOn = !selected.has(k);
+      if (shift && quoteAnchor >= 0) {
+        const [a, b] = quoteAnchor <= k ? [quoteAnchor, k] : [k, quoteAnchor];
+        for (let j = a; j <= b; j++) {
+          if (lines[j].classList.contains("gap")) continue;
+          if (turnOn) selected.add(j); else selected.delete(j);
+        }
+      } else {
+        if (turnOn) selected.add(k); else selected.delete(k);
+        quoteAnchor = k;
+      }
+      paintSelection();
+    };
+    const openSelectedQuote = () => {
+      const picks = [...selected]
+        .sort((a, b) => a - b)
+        .filter((k) => lines[k] && !lines[k].classList.contains("gap"))
+        .map((k) => ({ text: lines[k].textContent.trim(), t: lineTime(k) }))
+        .filter((p) => p.text);
+      if (!picks.length) return;
+      openQuote(picks, i);
+    };
+    if (qClear) qClear.addEventListener("click", () => { selected.clear(); quoteAnchor = -1; paintSelection(); });
+    if (qGo) qGo.addEventListener("click", openSelectedQuote);
     const onQuoteKey = (e) => {
       if (e.key === "Escape" && quoting && quoteEl.hidden) setQuoting(false);
     };
@@ -1567,7 +1639,7 @@
         const syncedTab = document.querySelector('.tabs [data-view="synced"]');
         if (lyricsEl.hidden && syncedTab) syncedTab.click();
         setQuoting(true);
-        toast(tr("Choisissez une ligne à citer ou partager.", "Pick a line to quote or share."));
+        toast(tr("Choisissez une ou plusieurs lignes à citer ou partager.", "Pick one or more lines to quote or share."));
       } else {
         setQuoting(false);
       }
@@ -1578,24 +1650,23 @@
       if (!p || p.classList.contains("gap")) return;
       e.preventDefault();
       e.stopPropagation();
-      p.click();
+      toggleLine(lines.indexOf(p), false);
     });
 
     lyricsEl.addEventListener("click", (e) => {
       const p = e.target.closest(".line");
       if (!p || p.classList.contains("gap")) return;
-      const t = Math.max(0, times[lines.indexOf(p)] - (P.cur === i ? P.offset : 0));
+      const k = lines.indexOf(p);
       if (quoting) {
         e.preventDefault();
-        const text = p.textContent.trim();
-        if (text) openQuote(text, t, i);
+        toggleLine(k, e.shiftKey);
         return;
       }
       if (P.cur === i) {
-        seek(t);
+        seek(lineTime(k));
         if (!isPlaying()) toggle();
       } else {
-        playTrack(i, albumQueue, t);
+        playTrack(i, albumQueue, lineTime(k));
       }
     });
 
@@ -1634,6 +1705,166 @@
     if (saved && SORTS[saved]) select.value = saved;
     apply();
     select.addEventListener("change", () => { store.set("sort", select.value); apply(); });
+  }
+
+  /* ================================================================== *
+   * All songs: sort the full list and keep the letter rail in sync
+   * ================================================================== */
+  let songIndexCleanup = null;
+  function initSongIndex() {
+    if (songIndexCleanup) { songIndexCleanup(); songIndexCleanup = null; }
+    const index = $("song-index"), flat = $("song-flat"), rail = $("alpha-rail"), layout = $("index-layout"), sel = $("song-sort");
+    if (!index || !flat || !rail || !layout || !sel) return;
+    const rows = [...index.querySelectorAll(".irow")];
+    if (!rows.length) return;
+    const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    const alphaCmp = (a, b) =>
+      cmpStr(a.dataset.alpha || "", b.dataset.alpha || "") ||
+      cmpStr(a.dataset.title || "", b.dataset.title || "") ||
+      (+a.dataset.i - +b.dataset.i);
+    const dur = (elm) => parseFloat(elm.dataset.dur) || 0;
+    const byAlbum = (a, b) => {
+      const aa = LIB.albums[+a.dataset.album] || {}, ab = LIB.albums[+b.dataset.album] || {};
+      return (aa.y || 0) - (ab.y || 0) || (+a.dataset.album - +b.dataset.album) || (+a.dataset.i - +b.dataset.i);
+    };
+    const COMPARE = {
+      "title-asc": alphaCmp,
+      "title-desc": (a, b) => -alphaCmp(a, b),
+      album: byAlbum,
+      "dur-asc": (a, b) => dur(a) - dur(b) || alphaCmp(a, b),
+      "dur-desc": (a, b) => dur(b) - dur(a) || alphaCmp(a, b),
+    };
+    const letterFor = (row) => {
+      const k = (row.dataset.alpha || "").replace(/^\s+/, "");
+      const ch = k ? k[0].toUpperCase() : "";
+      return ch >= "A" && ch <= "Z" ? ch : "#";
+    };
+    const slugLetter = (L) => (L === "#" ? "other" : L.toLowerCase());
+    let flatMode = false;
+    let ticking = false;
+    const railLinks = () => [...rail.querySelectorAll("a")];
+    function setActive(letter) {
+      railLinks().forEach((a) => {
+        const on = a.dataset.letter === letter;
+        a.classList.toggle("active", on);
+        if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+      });
+      const cur = rail.querySelector("a.active");
+      if (cur && rail.scrollHeight > rail.clientHeight + 1) {
+        const ar = cur.getBoundingClientRect(), rr = rail.getBoundingClientRect();
+        if (ar.top < rr.top) rail.scrollTop -= rr.top - ar.top + 6;
+        else if (ar.bottom > rr.bottom) rail.scrollTop += ar.bottom - rr.bottom + 6;
+      }
+    }
+    function updateActive() {
+      ticking = false;
+      if (flatMode) return;
+      if (scroller.scrollHeight > scroller.clientHeight + 2 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
+        const secs = index.querySelectorAll(".alpha-group");
+        const last = secs[secs.length - 1];
+        if (last) { setActive(last.dataset.letter); return; }
+      }
+      const line = scroller.getBoundingClientRect().top + 28;
+      let current = null;
+      index.querySelectorAll(".alpha-group").forEach((sec) => {
+        if (sec.getBoundingClientRect().top <= line) current = sec.dataset.letter;
+      });
+      if (!current) {
+        const first = index.querySelector(".alpha-group");
+        if (first) current = first.dataset.letter;
+      }
+      if (current) setActive(current);
+    }
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(updateActive);
+    };
+    function buildRail(letters) {
+      rail.textContent = "";
+      letters.forEach((L) => {
+        const slug = slugLetter(L);
+        const a = document.createElement("a");
+        a.href = "#l-" + slug;
+        a.dataset.letter = slug;
+        a.textContent = L;
+        a.setAttribute("aria-label", L === "#" ? tr("Aller aux autres titres", "Jump to other titles") : tr("Aller à la lettre " + L, "Jump to letter " + L));
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const target = document.getElementById("l-" + slug);
+          if (target) target.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+          setActive(slug);
+        });
+        rail.appendChild(a);
+      });
+    }
+    function applySort() {
+      const key = COMPARE[sel.value] ? sel.value : "title-asc";
+      const sorted = rows.slice().sort(COMPARE[key]);
+      sorted.forEach((r, n) => {
+        const num = r.querySelector(".num");
+        if (num) num.textContent = String(n + 1);
+      });
+      const grouped = key === "title-asc" || key === "title-desc";
+      flatMode = !grouped;
+      layout.classList.toggle("is-flat", flatMode);
+      rail.hidden = flatMode;
+      if (grouped) {
+        const groups = new Map();
+        sorted.forEach((r) => {
+          const L = letterFor(r);
+          if (!groups.has(L)) groups.set(L, []);
+          groups.get(L).push(r);
+        });
+        const normal = [...groups.keys()].filter((L) => L !== "#").sort();
+        if (key === "title-desc") normal.reverse();
+        const letters = normal.concat(groups.has("#") ? ["#"] : []);
+        const frag = document.createDocumentFragment();
+        letters.forEach((L) => {
+          const slug = slugLetter(L);
+          const sec = document.createElement("section");
+          sec.className = "alpha-group";
+          sec.id = "l-" + slug;
+          sec.dataset.letter = slug;
+          const h = document.createElement("h2");
+          h.textContent = L;
+          const count = document.createElement("span");
+          count.textContent = String(groups.get(L).length);
+          h.appendChild(count);
+          sec.appendChild(h);
+          groups.get(L).forEach((r) => sec.appendChild(r));
+          frag.appendChild(sec);
+        });
+        index.textContent = "";
+        index.appendChild(frag);
+        index.hidden = false;
+        flat.textContent = "";
+        flat.hidden = true;
+        buildRail(letters);
+        requestAnimationFrame(updateActive);
+      } else {
+        flat.textContent = "";
+        sorted.forEach((r) => flat.appendChild(r));
+        index.textContent = "";
+        index.hidden = true;
+        flat.hidden = false;
+        rail.textContent = "";
+      }
+    }
+    sel.addEventListener("change", () => {
+      store.set("songSort", sel.value);
+      applySort();
+    });
+    const saved = store.get("songSort");
+    if (saved && COMPARE[saved]) sel.value = saved;
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    applySort();
+    songIndexCleanup = () => {
+      scroller.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
   }
 
   /* ================================================================== *
@@ -2194,6 +2425,11 @@
     const t = TRACKS[i], a = LIB.albums[t.a];
     return "Matoub Lounès — " + t.t + " (" + a.t + (a.y ? ", " + a.y : "") + ")";
   }
+  function quoteShort() {
+    if (!quoteData) return "";
+    const first = quoteData.text.split("\n")[0] || quoteData.text;
+    return first + (quoteData.text.includes("\n") ? "…" : "");
+  }
   function quotePlainText() {
     if (!quoteData) return "";
     return "« " + quoteData.text + " »\n— " + quoteAttribution(quoteData.i) + "\n" + quoteData.url;
@@ -2243,23 +2479,55 @@
     ctx.font = "900 160px Georgia, 'Times New Roman', serif";
     ctx.fillStyle = accent;
     ctx.fillText("«", 74, 348);
-    const maxW = W - 192;
-    const body = "« " + text + " »";
+    const maxW = W - 192 - 12;
+    const sources = text.split("\n").map((s) => s.trim()).filter(Boolean);
+    if (!sources.length) sources.push(text.trim());
     let size = 76;
     let lines = [];
-    while (size >= 34) {
-      ctx.font = "800 " + size + "px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-      lines = wrapLines(ctx, body, maxW);
-      if (lines.length * size * 1.26 <= 480) break;
+    let totalH = 0;
+    const layout = (s) => {
+      ctx.font = "800 " + s + "px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+      lines = [];
+      sources.forEach((src, idx) => {
+        let str = src;
+        if (idx === 0) str = "« " + str;
+        if (idx === sources.length - 1) str = str + " »";
+        wrapLines(ctx, str, maxW).forEach((ln, j) => {
+          lines.push({ text: ln, gapBefore: j === 0 && idx > 0 });
+        });
+      });
+      totalH = lines.reduce((h, ln) => h + s * 1.26 + (ln.gapBefore ? s * 0.3 : 0), 0);
+    };
+    while (size > 20) {
+      layout(size);
+      if (totalH <= 500) break;
       size -= 4;
+    }
+    layout(size);
+    if (totalH > 500) {
+      let used = 0;
+      const kept = [];
+      for (const ln of lines) {
+        const h = size * 1.26 + (ln.gapBefore ? size * 0.3 : 0);
+        if (used + h > 500) break;
+        kept.push(ln);
+        used += h;
+      }
+      if (kept.length) {
+        const last = kept[kept.length - 1];
+        kept[kept.length - 1] = { ...last, text: last.text.replace(/\s+$/, "") + " …" };
+        lines = kept;
+        totalH = kept.reduce((h, ln) => h + size * 1.26 + (ln.gapBefore ? size * 0.3 : 0), 0);
+      }
     }
     ctx.fillStyle = fg;
     ctx.textBaseline = "top";
-    const blockH = lines.length * size * 1.26;
-    let y = Math.max(330, 320 + (480 - blockH) / 2);
+    const lineH = size * 1.26;
+    let y = Math.max(326, 320 + (500 - totalH) / 2);
     lines.forEach((ln) => {
-      ctx.fillText(ln, 96, y);
-      y += size * 1.26;
+      if (ln.gapBefore) y += lineH * 0.3;
+      ctx.fillText(ln.text, 96, y);
+      y += lineH;
     });
     const song = TRACKS[i], album = LIB.albums[song.a];
     ctx.textBaseline = "alphabetic";
@@ -2290,17 +2558,25 @@
     const song = TRACKS[quoteData.i];
     return "matoub-lounes-" + slugName(song.t) + (quoteData.t > 0 ? "-" + Math.floor(quoteData.t) + "s" : "") + ".png";
   }
-  function openQuote(text, t, i) {
+  function openQuote(picks, i) {
     const song = TRACKS[i], album = LIB.albums[song.a];
-    quoteData = { text, t, i, url: quoteUrl(t) };
+    const text = picks.map((p) => p.text).join("\n");
+    const t = Math.min(...picks.map((p) => p.t));
+    const n = picks.length;
+    quoteData = { text, t, i, n, url: quoteUrl(t) };
     quoteCanvasEl = quoteCanvas(text, i, t);
     let preview = "";
     if (quoteCanvasEl) {
       try { preview = `<img class="quote-img" src="${quoteCanvasEl.toDataURL("image/png")}" alt="${escapeHtml(tr("Carte citation", "Quote card"))}">`; } catch (e) { preview = ""; }
     }
-    if (!preview) preview = `<div class="quote-fallback"><p>« ${escapeHtml(text)} »</p><p>${escapeHtml(song.t)} · ${escapeHtml(album.t)}</p></div>`;
+    const safeText = escapeHtml(text).replace(/\n/g, "<br>");
+    if (!preview) preview = `<div class="quote-fallback"><p>« ${safeText} »</p><p>${escapeHtml(song.t)} · ${escapeHtml(album.t)}</p></div>`;
+    const heading = n > 1 ? tr("Citer " + n + " lignes", "Quote " + n + " lines") : tr("Citer cette ligne", "Quote this line");
+    const hint = t > 0
+      ? tr("Le lien ouvre la chanson à " + fmt(t) + ".", "The link opens the song at " + fmt(t) + ".")
+      : tr("Le lien ouvre la chanson.", "The link opens the song.");
     quoteBox.innerHTML =
-      `<header class="qhead"><h2 id="quote-title">${tr("Citer cette ligne", "Quote this line")}</h2>` +
+      `<header class="qhead"><h2 id="quote-title">${heading}</h2>` +
       `<button class="ibtn" type="button" data-quote-close aria-label="${tr("Fermer", "Close")}">${icon("close")}</button></header>` +
       `<div class="quote-preview">${preview}</div>` +
       `<div class="quote-acts">` +
@@ -2309,7 +2585,7 @@
       `<button type="button" class="dlbtn" data-quote="png">${icon("download")} ${tr("Image PNG", "PNG image")}</button>` +
       `<button type="button" class="dlbtn" data-quote="share">${icon("share")} ${tr("Partager", "Share")}</button>` +
       `</div>` +
-      `<p class="quote-hint">${tr("Le lien ouvre la chanson à " + fmt(t) + ".", "The link opens the song at " + fmt(t) + ".")}</p>`;
+      `<p class="quote-hint">${hint}</p>`;
     quoteEl.hidden = false;
     const first = quoteBox.querySelector("button");
     if (first) first.focus();
@@ -2319,7 +2595,10 @@
     if (kind === "copy") {
       copyText(quotePlainText(), tr("Citation copiée.", "Quote copied."), tr("Copier la citation", "Copy the quote"));
     } else if (kind === "link") {
-      shareLink(quoteData.url, "« " + quoteData.text + " » — Matoub Lounès", tr("Lien copié, s’ouvre à " + fmt(quoteData.t) + ".", "Link copied, opens at " + fmt(quoteData.t) + "."));
+      const at = quoteData.t > 0
+        ? tr("Lien copié, s’ouvre à " + fmt(quoteData.t) + ".", "Link copied, opens at " + fmt(quoteData.t) + ".")
+        : tr("Lien copié.", "Link copied.");
+      shareLink(quoteData.url, "« " + quoteShort() + " » — Matoub Lounès", at);
     } else if (kind === "png") {
       try {
         const blob = await quotePngBlob();
@@ -2625,7 +2904,9 @@
     '<button class="playbtn" type="button" id="nv-play" aria-label="' + tr("Lecture ou pause", "Play or pause") + '">' + icon("play", "ic i-play") + icon("pause", "ic i-pause") + '</button>' +
     '<button class="ibtn big" type="button" id="nv-next" aria-label="' + tr("Suivant", "Next") + '">' + icon("next") + '</button>' +
     '<button class="ibtn" type="button" id="nv-repeat" aria-label="' + tr("Répétition", "Repeat") + '" aria-pressed="false">' + icon("repeat") + '</button></div>' +
-    '<div class="nv-more"><a class="toolbtn" id="nv-lyrics" href="#" aria-label="' + tr("Paroles", "Lyrics") + '" title="' + tr("Paroles", "Lyrics") + '">' + icon("lyrics") + '</a><button class="toolbtn" type="button" id="nv-queue" aria-label="' + tr("File d’attente", "Queue") + '" title="' + tr("File d’attente", "Queue") + '">' + icon("queue") + '</button></div>';
+    '<div class="nv-more"><button class="toolbtn favbtn" type="button" id="nv-fav" aria-pressed="false" aria-label="' + tr("Ajouter aux favoris", "Add to favorites") + '" title="' + tr("Ajouter aux favoris", "Add to favorites") + '">' + icon("heart") + '</button>' +
+    '<button class="toolbtn" type="button" id="nv-addpl" aria-label="' + tr("Ajouter à une playlist", "Add to playlist") + '" title="' + tr("Ajouter à une playlist", "Add to playlist") + '">' + icon("playlist") + '</button>' +
+    '<a class="toolbtn" id="nv-lyrics" href="#" aria-label="' + tr("Paroles", "Lyrics") + '" title="' + tr("Paroles", "Lyrics") + '">' + icon("lyrics") + '</a><button class="toolbtn" type="button" id="nv-queue" aria-label="' + tr("File d’attente", "Queue") + '" title="' + tr("File d’attente", "Queue") + '">' + icon("queue") + '</button></div>';
   document.body.appendChild(nv);
   const nvq = (sel) => nv.querySelector(sel);
   const phone = () => window.matchMedia("(max-width: 820px)").matches;
@@ -2660,6 +2941,13 @@
       art.textContent = "";
       if (a.c) { const im = new Image(); im.alt = ""; im.src = a.c; art.appendChild(im); } else art.textContent = "♪";
       nvq("#nv-lyrics").href = trackUrl(i);
+      const nvf = nvq("#nv-fav"), on = isFav(i);
+      nvf.dataset.fav = String(i);
+      nvf.setAttribute("aria-pressed", String(on));
+      const nvu = nvf.querySelector("use");
+      if (nvu) nvu.setAttribute("href", "#i-" + (on ? "heart-fill" : "heart"));
+      nvf.setAttribute("aria-label", on ? tr("Retirer des favoris", "Remove from favorites") : tr("Ajouter aux favoris", "Add to favorites"));
+      nvf.title = nvf.getAttribute("aria-label");
       fetch(trackUrl(i)).then((r) => (r.ok ? r.text() : "")).then((h) => {
         const d = new DOMParser().parseFromString(h, "text/html");
         const ls = [...d.querySelectorAll("#lyrics-synced .line")].map((p) => ({ t: parseFloat(p.dataset.t) || 0, x: p.textContent.trim() }));
@@ -2696,6 +2984,7 @@
   nvq("#nv-repeat").addEventListener("click", () => { el.repeat.click(); renderNv(); });
   nvq("#nv-lyrics").addEventListener("click", closeNow);
   nvq("#nv-queue").addEventListener("click", () => { closeNow(); setQueueOpen(true); });
+  nvq("#nv-addpl").addEventListener("click", () => { if (P.cur < 0) return; const i = P.cur; closeNow(); openPlaylistPicker(i); });
   const nvRange = $("nv-range");
   nvRange.addEventListener("input", () => { nvState.drag = true; $("nv-cur").textContent = fmt(parseFloat(nvRange.value)); nvRange.style.setProperty("--p", (nvRange.value / (nvRange.max || 1)) * 100 + "%"); });
   nvRange.addEventListener("change", () => { nvState.drag = false; seek(parseFloat(nvRange.value)); });
