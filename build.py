@@ -802,7 +802,6 @@ def render_home(albums: list[Album]) -> str:
     <button class="btn ghost" type="button" data-play-all>{ic("play")} {L("Écouter dans l’ordre", "Play in order")}</button>
     <a class="btn ghost" href="{UP}{ALL_ZIP}" download="{ALL_ZIP}">{ic("download")} {L("Télécharger toutes les paroles", "Download all lyrics")}</a>
   </div>
-  <div id="resume-slot" class="resume-slot" hidden></div>
   <p class="lede">{L(
       "L’intégralité des paroles de Matoub Lounès en un seul endroit : tous ses albums et leurs chansons, avec les paroles en kabyle et leur synchronisation pour suivre chaque chanson. Tout s’écoute directement dans le navigateur, sans compte ; les paroles s’emportent en fichier ou se consultent hors ligne.",
       "The complete lyrics of Matoub Lounès in one place: every album and every song, with the lyrics in Kabyle and time-synced lyrics that follow the song. Everything plays right in the browser, with no account; lyrics can be downloaded or kept offline.",
@@ -964,12 +963,11 @@ def render_song_index(albums: list[Album], tracks: list[Song]) -> str:
         f'aria-label="{esc(L(f"Aller à la lettre {k}", f"Jump to letter {k}") if k != "#" else L("Aller aux autres titres", "Jump to other titles"))}">{k}</a>'
         for k in letters
     )
-    sections = []
+    rows_out = []
     n = 0
     for k in letters:
         anchor = "other" if k == "#" else k.lower()
-        rows = []
-        for s in groups[k]:
+        for pos, s in enumerate(groups[k]):
             n += 1
             album = s.album
             assert album is not None
@@ -979,8 +977,10 @@ def render_song_index(albums: list[Album], tracks: list[Song]) -> str:
                 dl_data = f' data-dl="{root}{BASE}{album.slug}/{s.slug}/lyrics.{lyr_ext}"'
             else:
                 dl_data = ""
-            rows.append(
-                f'<div class="trow irow" data-i="{s.gi}" data-alpha="{esc(alpha)}" data-title="{esc(s.title)}" '
+            # the first row of each letter carries the rail's anchor id
+            mark = f' id="l-{anchor}" data-mark="1"' if pos == 0 else ""
+            rows_out.append(
+                f'<div class="trow irow"{mark} data-i="{s.gi}" data-alpha="{esc(alpha)}" data-title="{esc(s.title)}" '
                 f'data-letter="{anchor}" data-album="{album.index}" data-dur="{s.duration:.2f}" '
                 f'role="button" tabindex="0" aria-label="{esc(L(f"Lire {s.title}", f"Play {s.title}"))}">'
                 f'<span class="tn"><span class="num">{n}</span>{ic("play", "ic tplay")}'
@@ -999,12 +999,7 @@ def render_song_index(albums: list[Album], tracks: list[Song]) -> str:
                 f'</span>'
                 f'<span class="tdur" title="{esc(L("Durée", "Duration"))}">{esc(fmt_time(s.duration))}</span></div>'
             )
-        sections.append(
-            f'<section class="alpha-group" id="l-{anchor}" data-letter="{anchor}">'
-            f'<h2>{k}<span>{len(groups[k])}</span></h2>'
-            + "".join(rows)
-            + "</section>"
-        )
+    rows_html = "".join(rows_out)
 
     desc = L(
         f"Toutes les chansons de {ARTIST} : {count_songs(len(tracks))} avec leur album, leur année, leur durée et un lecteur.",
@@ -1034,8 +1029,7 @@ def render_song_index(albums: list[Album], tracks: list[Song]) -> str:
   </label>
 </div>
 <div class="index-layout" id="index-layout">
-  <div class="song-index" id="song-index">{''.join(sections)}</div>
-  <div class="song-flat" id="song-flat" hidden></div>
+  <div class="song-index" id="song-index">{rows_html}</div>
   <nav class="alpha-rail" id="alpha-rail" aria-label="{esc(L("Aller à une lettre", "Jump to a letter"))}">{rail}</nav>
 </div>
 """
@@ -1798,7 +1792,7 @@ def render_song(song: Song, listen_url: str | None) -> str:
     )
     quote_bar = (
         f'\n<div class="quote-bar" id="quote-bar" hidden>'
-        f'<span class="quote-sel" id="quote-sel">{L("Choisissez une ou plusieurs lignes", "Pick one or more lines")}</span>'
+        f'<span class="quote-sel" id="quote-sel">{L("Cliquez ou glissez sur une ou plusieurs lignes", "Click or drag over one or more lines")}</span>'
         f'<span class="grow"></span>'
         f'<button type="button" class="dlbtn" id="quote-clear" hidden>{L("Effacer", "Clear")}</button>'
         f'<button type="button" class="dlbtn quote-go" id="quote-go" disabled>{ic("quote")} {L("Citer", "Quote")}</button>'

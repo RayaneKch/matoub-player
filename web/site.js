@@ -396,6 +396,13 @@
     title: $("np-title"), album: $("np-album"), cover: $("np-cover"), lyrics: $("np-lyrics"), np: $("np"),
     fav: $("np-fav"), addpl: $("np-addpl"),
   };
+  // Keep --np-real in sync with the real player bar height (quote bar, toast, fullscreen lyrics).
+  if (el.np) {
+    const syncNpHeight = () => document.documentElement.style.setProperty("--np-real", el.np.offsetHeight + "px");
+    syncNpHeight();
+    if (window.ResizeObserver) new ResizeObserver(syncNpHeight).observe(el.np);
+    window.addEventListener("resize", syncNpHeight);
+  }
 
   const isPlaying = () => (P.mode === "audio" ? !audio.paused && !audio.ended : P.timer.on);
   const duration = () => {
@@ -1562,7 +1569,7 @@
     const syncQuoteBar = () => {
       const n = selected.size;
       if (qSel) qSel.textContent = n === 0
-        ? tr("Choisissez une ou plusieurs lignes", "Pick one or more lines")
+        ? tr("Cliquez ou glissez sur une ou plusieurs lignes", "Click or drag over one or more lines")
         : n === 1 ? tr("1 ligne sélectionnée", "1 line selected")
         : tr(n + " lignes sélectionnées", n + " lines selected");
       if (qClear) qClear.hidden = n === 0;
@@ -1639,7 +1646,7 @@
         const syncedTab = document.querySelector('.tabs [data-view="synced"]');
         if (lyricsEl.hidden && syncedTab) syncedTab.click();
         setQuoting(true);
-        toast(tr("Choisissez une ou plusieurs lignes à citer ou partager.", "Pick one or more lines to quote or share."));
+        toast(tr("Cliquez ou faites glisser sur les lignes à citer.", "Click or drag over the lines to quote."));
       } else {
         setQuoting(false);
       }
@@ -1653,7 +1660,63 @@
       toggleLine(lines.indexOf(p), false);
     });
 
+    // Drag-select: press on a line and drag across others (mouse/pen). A plain click toggles a line.
+    let drag = null;
+    let suppressClick = false;
+    const lineAt = (x, y) => {
+      const hit = document.elementFromPoint(x, y);
+      const p = hit && hit.closest ? hit.closest(".line") : null;
+      if (!p || !lyricsEl.contains(p) || p.classList.contains("gap")) return -1;
+      return lines.indexOf(p);
+    };
+    const selectRange = (a, b, add) => {
+      if (!add) selected.clear();
+      const [lo, hi] = a <= b ? [a, b] : [b, a];
+      for (let j = lo; j <= hi; j++) {
+        if (lines[j] && !lines[j].classList.contains("gap")) selected.add(j);
+      }
+      quoteAnchor = b;
+      paintSelection();
+    };
+    lyricsEl.addEventListener("pointerdown", (e) => {
+      if (!quoting || e.pointerType === "touch" || e.button !== 0) return;
+      const p = e.target.closest(".line");
+      if (!p || p.classList.contains("gap")) return;
+      drag = { start: lines.indexOf(p), last: -1, add: e.shiftKey, moved: false, id: e.pointerId };
+      e.preventDefault();
+    });
+    lyricsEl.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const k = lineAt(e.clientX, e.clientY);
+      if (k < 0) return;
+      if (!drag.moved) {
+        if (k === drag.start) return;
+        drag.moved = true;
+        drag.last = k;
+        selectRange(drag.start, k, drag.add);
+      } else if (k !== drag.last) {
+        drag.last = k;
+        selectRange(drag.start, k, drag.add);
+      }
+    });
+    const endDrag = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag;
+      drag = null;
+      if (d.moved) {
+        const k = lineAt(e.clientX, e.clientY);
+        if (k >= 0) selectRange(d.start, k, d.add);
+      } else {
+        toggleLine(d.start, e.shiftKey);
+      }
+      suppressClick = true;
+      setTimeout(() => (suppressClick = false), 0);
+    };
+    lyricsEl.addEventListener("pointerup", endDrag);
+    lyricsEl.addEventListener("pointercancel", () => { drag = null; });
+
     lyricsEl.addEventListener("click", (e) => {
+      if (suppressClick) { suppressClick = false; return; }
       const p = e.target.closest(".line");
       if (!p || p.classList.contains("gap")) return;
       const k = lines.indexOf(p);
@@ -1713,8 +1776,8 @@
   let songIndexCleanup = null;
   function initSongIndex() {
     if (songIndexCleanup) { songIndexCleanup(); songIndexCleanup = null; }
-    const index = $("song-index"), flat = $("song-flat"), rail = $("alpha-rail"), layout = $("index-layout"), sel = $("song-sort");
-    if (!index || !flat || !rail || !layout || !sel) return;
+    const index = $("song-index"), rail = $("alpha-rail"), layout = $("index-layout"), sel = $("song-sort");
+    if (!index || !rail || !layout || !sel) return;
     const rows = [...index.querySelectorAll(".irow")];
     if (!rows.length) return;
     const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -1759,21 +1822,19 @@
     function updateActive() {
       ticking = false;
       if (flatMode) return;
+      const marks = [...index.querySelectorAll("[data-mark]")];
+      if (!marks.length) return;
       if (scroller.scrollHeight > scroller.clientHeight + 2 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
-        const secs = index.querySelectorAll(".alpha-group");
-        const last = secs[secs.length - 1];
-        if (last) { setActive(last.dataset.letter); return; }
+        setActive(marks[marks.length - 1].dataset.letter);
+        return;
       }
       const line = scroller.getBoundingClientRect().top + 28;
-      let current = null;
-      index.querySelectorAll(".alpha-group").forEach((sec) => {
-        if (sec.getBoundingClientRect().top <= line) current = sec.dataset.letter;
-      });
-      if (!current) {
-        const first = index.querySelector(".alpha-group");
-        if (first) current = first.dataset.letter;
+      let current = marks[0].dataset.letter;
+      for (const m of marks) {
+        if (m.getBoundingClientRect().top <= line) current = m.dataset.letter;
+        else break;
       }
-      if (current) setActive(current);
+      setActive(current);
     }
     const onScroll = () => {
       if (ticking) return;
@@ -1805,11 +1866,17 @@
       sorted.forEach((r, n) => {
         const num = r.querySelector(".num");
         if (num) num.textContent = String(n + 1);
+        r.removeAttribute("id");
+        r.removeAttribute("data-mark");
       });
       const grouped = key === "title-asc" || key === "title-desc";
       flatMode = !grouped;
       layout.classList.toggle("is-flat", flatMode);
       rail.hidden = flatMode;
+      const frag = document.createDocumentFragment();
+      sorted.forEach((r) => frag.appendChild(r));
+      index.textContent = "";
+      index.appendChild(frag);
       if (grouped) {
         const groups = new Map();
         sorted.forEach((r) => {
@@ -1817,38 +1884,17 @@
           if (!groups.has(L)) groups.set(L, []);
           groups.get(L).push(r);
         });
+        groups.forEach((list, L) => {
+          const first = list[0];
+          first.id = "l-" + slugLetter(L);
+          first.dataset.mark = "1";
+        });
         const normal = [...groups.keys()].filter((L) => L !== "#").sort();
         if (key === "title-desc") normal.reverse();
         const letters = normal.concat(groups.has("#") ? ["#"] : []);
-        const frag = document.createDocumentFragment();
-        letters.forEach((L) => {
-          const slug = slugLetter(L);
-          const sec = document.createElement("section");
-          sec.className = "alpha-group";
-          sec.id = "l-" + slug;
-          sec.dataset.letter = slug;
-          const h = document.createElement("h2");
-          h.textContent = L;
-          const count = document.createElement("span");
-          count.textContent = String(groups.get(L).length);
-          h.appendChild(count);
-          sec.appendChild(h);
-          groups.get(L).forEach((r) => sec.appendChild(r));
-          frag.appendChild(sec);
-        });
-        index.textContent = "";
-        index.appendChild(frag);
-        index.hidden = false;
-        flat.textContent = "";
-        flat.hidden = true;
         buildRail(letters);
         requestAnimationFrame(updateActive);
       } else {
-        flat.textContent = "";
-        sorted.forEach((r) => flat.appendChild(r));
-        index.textContent = "";
-        index.hidden = true;
-        flat.hidden = false;
         rail.textContent = "";
       }
     }

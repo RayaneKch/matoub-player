@@ -1138,12 +1138,12 @@ html.tv body.drawer-open .side { background: var(--bg); padding: .8rem; gap: .8r
 .plpick-n { flex: none; color: var(--muted); font-size: .75rem; font-weight: 500; }
 .plpick-new { max-width: none; margin: 0; }
 
-/* ---------- song index: sort bar, flat list and letter rail ---------- */
+/* ---------- song index: sort bar, plain list and letter rail ---------- */
 .index-layout { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .35rem; }
 .index-layout.is-flat { grid-template-columns: minmax(0, 1fr); }
-.song-index, .song-flat { grid-column: 1; grid-row: 1; min-width: 0; }
-.song-flat[hidden], .song-index[hidden], .alpha-rail[hidden] { display: none; }
-.song-flat .trow:first-child { margin-top: 1rem; }
+.song-index { grid-column: 1; grid-row: 1; min-width: 0; }
+.song-index > .trow:first-child { margin-top: .9rem; }
+.alpha-rail[hidden] { display: none; }
 .alpha-rail {
   grid-column: 2; grid-row: 1;
   position: sticky; top: .75rem; display: flex; flex-direction: column; align-items: center; gap: 1px;
@@ -1159,11 +1159,7 @@ html.tv body.drawer-open .side { background: var(--bg); padding: .8rem; gap: .8r
 .alpha-rail a:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 12%, transparent); }
 .alpha-rail a.active { color: var(--on-accent); background: var(--accent); }
 .alpha-rail a:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
-.alpha-group { scroll-margin-top: .75rem; margin-top: 1.35rem; }
-.alpha-group:first-child { margin-top: .9rem; }
-.alpha-group h2 { display: flex; align-items: baseline; gap: .45rem; margin: 0 0 .15rem; padding: .2rem .75rem; font-size: 1.1rem; color: var(--accent-text, var(--accent-hi)); }
-.alpha-group h2 span { font-size: .72rem; color: var(--muted); font-weight: 600; }
-.trow.irow { grid-template-columns: 2.6rem minmax(0, 1.4fr) minmax(0, 1fr) auto auto; }
+.trow.irow { scroll-margin-top: .75rem; grid-template-columns: 2.6rem minmax(0, 1.4fr) minmax(0, 1fr) auto auto; }
 .irow .ialb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; color: var(--muted); }
 .irow .ialb a { color: color-mix(in srgb, var(--fg) 78%, transparent); }
 .irow .ialb a:hover { color: var(--fg); text-decoration: underline; }
@@ -1172,7 +1168,8 @@ html.tv body.drawer-open .side { background: var(--bg); padding: .8rem; gap: .8r
 /* ---------- lyric quote mode & quote card ---------- */
 .dlbtn[aria-pressed="true"], #song-quote[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .dlbtn[aria-pressed="true"]:hover, #song-quote[aria-pressed="true"]:hover { background: var(--accent-hi); color: var(--on-accent); box-shadow: none; }
-.lyrics.quoting .line:not(.gap) { cursor: pointer; color: color-mix(in srgb, var(--fg) 72%, transparent); }
+.lyrics.quoting { padding-bottom: 6.5rem; }
+.lyrics.quoting .line:not(.gap) { cursor: pointer; user-select: none; -webkit-user-select: none; color: color-mix(in srgb, var(--fg) 72%, transparent); }
 .lyrics.quoting .line:not(.gap):hover, .lyrics.quoting .line:not(.gap):focus-visible {
   color: var(--fg); background: color-mix(in srgb, var(--accent) 22%, transparent);
   box-shadow: inset 4px 0 0 var(--accent); outline: none;
@@ -1182,9 +1179,10 @@ html.tv body.drawer-open .side { background: var(--bg); padding: .8rem; gap: .8r
   box-shadow: inset 4px 0 0 var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .quote-bar {
-  position: sticky; bottom: .8rem; z-index: 6; display: flex; align-items: center; gap: .55rem; flex-wrap: wrap;
-  margin: .5rem 0 .8rem; padding: .5rem .65rem .5rem .9rem; border-radius: 12px;
-  background: var(--elev); box-shadow: 0 8px 26px rgba(0, 0, 0, .35), inset 0 0 0 1px var(--line);
+  position: fixed; left: 50%; bottom: calc(var(--np-real, var(--np-h, 84px)) + 16px); transform: translateX(-50%);
+  z-index: 24; display: flex; align-items: center; gap: .55rem; flex-wrap: wrap;
+  width: min(760px, calc(100vw - 2rem)); margin: 0; padding: .55rem .65rem .55rem 1rem; border-radius: 14px;
+  background: var(--elev); box-shadow: 0 12px 34px rgba(0, 0, 0, .5), inset 0 0 0 1px var(--line);
 }
 .quote-bar[hidden] { display: none; }
 .quote-sel { font-size: .85rem; font-weight: 600; color: var(--muted); }
@@ -1220,6 +1218,7 @@ html.tv body.drawer-open .side { background: var(--bg); padding: .8rem; gap: .8r
   .irow .ialb { display: none; }
   .alpha-rail { max-height: calc(100vh - 15rem); }
   .alpha-rail a { width: 1.25rem; height: 1.2rem; font-size: .62rem; }
+  .quote-bar { bottom: calc(var(--np-real, 128px) + 10px); width: calc(100vw - 1.4rem); padding: .5rem .55rem .5rem .8rem; border-radius: 12px; }
   .quote-sel { flex: 1 1 100%; }
 }
 @media (max-width: 560px) {
@@ -1256,6 +1255,6 @@ html.tv .lrow .lacts .tqb { width: 52px; height: 52px; }
 html.tv .quote-img { max-height: 34vh; }
 html.tv .alpha-rail { max-height: calc(100vh - var(--np-h) - 8rem); padding: .4rem .22rem; }
 html.tv .alpha-rail a { width: 2rem; height: 1.9rem; font-size: .95rem; }
-html.tv .quote-bar { font-size: 1rem; padding: .7rem .9rem; }
+html.tv .quote-bar { bottom: calc(var(--np-real, var(--np-h)) + 20px); width: min(1040px, calc(100vw - 4rem)); padding: .7rem 1rem; font-size: 1rem; }
 html.tv .quote-sel { font-size: 1.05rem; }
 html.tv .quote-bar .dlbtn { min-height: 48px; font-size: .95rem; }
