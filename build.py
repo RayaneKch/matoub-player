@@ -1796,6 +1796,7 @@ def render_song(song: Song, listen_url: str | None) -> str:
         f'<span class="grow"></span>'
         f'<button type="button" class="dlbtn" id="quote-clear" hidden>{L("Effacer", "Clear")}</button>'
         f'<button type="button" class="dlbtn quote-go" id="quote-go" disabled>{ic("quote")} {L("Citer", "Quote")}</button>'
+        f'<button type="button" class="ibtn quote-close" id="quote-close" aria-label="{esc(L("Fermer la barre de citation", "Close the quote bar"))}" title="{esc(L("Fermer", "Close"))}">{ic("close")}</button>'
         f'</div>'
         if has_sync
         else ""

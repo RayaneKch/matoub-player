@@ -1564,7 +1564,7 @@
     /* ---- quote mode: pick one or more synced lines to quote, link or save as a card ---- */
     const selected = new Set();
     let quoteAnchor = -1;
-    const qBar = $("quote-bar"), qSel = $("quote-sel"), qClear = $("quote-clear"), qGo = $("quote-go");
+    const qBar = $("quote-bar"), qSel = $("quote-sel"), qClear = $("quote-clear"), qGo = $("quote-go"), qClose = $("quote-close");
     const lineTime = (k) => Math.max(0, times[k] - (P.cur === i ? P.offset : 0));
     const syncQuoteBar = () => {
       const n = selected.size;
@@ -1637,6 +1637,7 @@
     };
     if (qClear) qClear.addEventListener("click", () => { selected.clear(); quoteAnchor = -1; paintSelection(); });
     if (qGo) qGo.addEventListener("click", openSelectedQuote);
+    if (qClose) qClose.addEventListener("click", () => setQuoting(false));
     const onQuoteKey = (e) => {
       if (e.key === "Escape" && quoting && quoteEl.hidden) setQuoting(false);
     };
