@@ -646,6 +646,7 @@ def layout(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="google-site-verification" content="4Z8bVBs1elpybxMiFd3psLESMsVLgGdmqdmrdn-B2t4">
 <meta name="google-site-verification" content="iSqxe_Cj5_KVS7Y8kWeyY7ICPu15Wor3zKrHpbUdqVA">
 <title>{esc(page_title)}</title>
@@ -2134,24 +2135,86 @@ def write_discovery_files(albums: list[Album], tracks: list[Song]) -> None:
     )
     write(OUT_DIR / "404.html", render_404(albums))
     write(OUT_DIR / "robots.txt", f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}sitemap.xml\n")
+    # Android home-screen shortcuts (long-press the app icon). URLs are relative to the manifest.
+    app_shortcuts = [
+        {
+            "name": "Ma bibliothèque",
+            "short_name": "Bibliothèque",
+            "description": "Favoris, écoutes récentes et playlists",
+            "url": "./bibliotheque/",
+            "icons": [{"src": "assets/icons/shortcut-library.png", "sizes": "192x192", "type": "image/png"}],
+        },
+        {
+            "name": "Toutes les chansons",
+            "short_name": "Chansons",
+            "description": "L’index A–Z des chansons",
+            "url": "./chansons/",
+            "icons": [{"src": "assets/icons/shortcut-songs.png", "sizes": "192x192", "type": "image/png"}],
+        },
+        {
+            "name": "Rechercher",
+            "short_name": "Rechercher",
+            "description": "Rechercher un titre ou des paroles",
+            "url": "./?q=",
+            "icons": [{"src": "assets/icons/shortcut-search.png", "sizes": "192x192", "type": "image/png"}],
+        },
+    ]
+    # Install-sheet previews (Chrome Android shows narrow screenshots when installing). Copied from web/screenshots.
+    app_screenshots = [
+        {
+            "src": "assets/screenshots/home.png",
+            "sizes": "540x960",
+            "type": "image/png",
+            "form_factor": "narrow",
+            "label": "Accueil et discographie",
+        },
+        {
+            "src": "assets/screenshots/song.png",
+            "sizes": "540x960",
+            "type": "image/png",
+            "form_factor": "narrow",
+            "label": "Paroles synchronisées et lecteur",
+        },
+        {
+            "src": "assets/screenshots/songs.png",
+            "sizes": "540x960",
+            "type": "image/png",
+            "form_factor": "narrow",
+            "label": "Toutes les chansons, A à Z",
+        },
+        {
+            "src": "assets/screenshots/desktop.png",
+            "sizes": "1366x800",
+            "type": "image/png",
+            "form_factor": "wide",
+            "label": "Vue bureau",
+        },
+    ]
     write(
         OUT_DIR / "manifest.webmanifest",
         json.dumps(
             {
+                "id": "./",
                 "name": "Matoub Lounès · Paroles",
                 "short_name": "Matoub",
                 "description": f"Paroles et lecteur pour les chansons de {ARTIST}.",
                 "start_url": "./",
                 "scope": "./",
                 "display": "standalone",
+                "display_override": ["standalone", "minimal-ui"],
+                "orientation": "any",  # the layout has dedicated landscape-phone styles
                 "background_color": "#000000",
                 "theme_color": "#000000",
                 "lang": "fr",
+                "dir": "ltr",
+                "categories": ["music", "entertainment"],
                 "icons": [
-                    {"src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
-                    {"src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+                    {"src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+                    {"src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
                     {"src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
                 ],
+                "shortcuts": app_shortcuts,
+                "screenshots": app_screenshots,
             },
             ensure_ascii=False,
             indent=2,
@@ -2251,6 +2314,13 @@ def build() -> int:
     icons = WEB_DIR / "icons"
     if icons.is_dir():
         shutil.copytree(icons, OUT_DIR / "assets" / "icons")
+    screenshots = WEB_DIR / "screenshots"
+    if screenshots.is_dir():
+        shutil.copytree(screenshots, OUT_DIR / "assets" / "screenshots")
+    # Digital Asset Links for the Android app live at the origin root; copied here for custom domains.
+    wellknown = WEB_DIR / ".well-known"
+    if wellknown.is_dir():
+        shutil.copytree(wellknown, OUT_DIR / ".well-known")
     for name in ("style.css", "site.js"):
         src = WEB_DIR / name
         if not src.is_file():

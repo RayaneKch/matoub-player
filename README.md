@@ -47,7 +47,11 @@ No framework, no dependencies, no backend. A single Python script turns the lyri
 - **13 colour themes** with live preview on hover: Default, Dracula, Catppuccin (Mocha, Macchiato, Frappé, Latte), Nord, Rosé Pine (plus Moon and Dawn), Tokyo Night and Solarized (Dark and Light). Your choice is remembered.
 
 ### Installable and discoverable
-- **Installable web app** (manifest and icons), with an offline service worker. Pages you've opened keep working without a connection; audio needs the network.
+- **Installable PWA**: open the site in Chrome or Edge and choose *Installer l'application* (or *Add to Home screen*) for a full-screen, standalone app with its own icon, splash screen and theme color. On iPhone/iPad use Safari's *Share → Sur l'écran d'accueil*.
+- **Home-screen shortcuts**: long-press the installed icon to jump straight to *Ma bibliothèque*, *Toutes les chansons*, or *Rechercher* (which opens with the search box focused).
+- **Install preview**: the manifest lists real mobile and desktop screenshots, shown by Chrome's install sheet.
+- **Offline service worker**: pages you've opened keep working without a connection; audio needs the network.
+- **Android app**: a Trusted Web Activity (TWA) wrapper can be built as a signed APK/AAB from GitHub Actions — see [Android app](#android-app-trusted-web-activity).
 - `sitemap.xml` with a real last-modified date per page (from the file's last commit), canonical URLs and structured data (JSON-LD) for every album and song: album and track lists, track durations, positions and breadcrumbs.
 - A themed **404 page** with a search box and every album, so a mistyped link still leads somewhere.
 - **About & stats** page with counts, songs per year and how to send corrections.
@@ -68,13 +72,14 @@ track-order.json ┘
 ```
 .
 ├── build.py                # static site generator (standard library only)
-├── web/                    # site.js, style.css, icons
+├── web/                    # site.js, style.css, icons, install screenshots
+├── twa-manifest.json       # Android Trusted Web Activity (Bubblewrap) config
 ├── plain lyrics/           # <year> - <album>/[<volume>/]<song>.txt
 ├── synced lyrics/          # <year> - <album>/[<volume>/]<song>.lrc
 ├── audio.json              # stream URLs and cover images
 ├── audio-manual.json       # hand-written overrides, same format
 ├── track-order.json        # song order within each album
-└── .github/workflows/pages.yml
+└── .github/workflows/      # pages.yml (deploy) · android.yml (APK/AAB)
 ```
 
 Both lyric folders mirror each other, so a song has a `.txt` and a `.lrc` with the same name. Albums are named `<year> - <title>`; albums released in two parts use `Vol1 - …` / `Vol2 - …` subfolders. Files are UTF-8, since titles and lyrics use Kabyle Latin letters.
@@ -88,6 +93,36 @@ A track with no lyrics (an instrumental) has no `.txt` and no `.lrc`; it is list
 | `audio.json` | `{"songs": {"<album>/<song>": "<mp3 url>"}, "covers": {"<album>": "<image url>"}, "lengths": {"<album>/<song>": <seconds>}, "instrumentals": ["<album>/<song>"]}` |
 | `audio-manual.json` | Same shape; wins over `audio.json` |
 | `track-order.json` | `{"<album>/<song>": <track number>}` |
+
+## Android app (Trusted Web Activity)
+
+An optional native wrapper, built with [Bubblewrap](https://github.com/GoogleChromeLabs/bubblewrap), packages the live site as a full-screen Trusted Web Activity (TWA): package `io.github.rayanekch.matoub`, launcher name **Matoub**, version name from `appVersion` in `twa-manifest.json`, and the same shortcuts, icons and splash screen. Android 7.0+ (minSdk 24).
+
+For most people, installing the PWA from Chrome is enough and needs no build. To produce an APK/AAB:
+
+1. **Create a signing keystore** (once; keep it and its passwords safe — Android requires the same key for every update):
+   ```bash
+   keytool -genkeypair -v -keystore android.keystore -alias android -keyalg RSA -keysize 2048 -validity 10000
+   ```
+2. **Add repository secrets** (Settings → Secrets and variables → Actions):
+
+   | Secret | Value |
+   | --- | --- |
+   | `ANDROID_KEYSTORE_BASE64` | the keystore file, base64-encoded (`base64 -w0 android.keystore`; PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("android.keystore"))`) |
+   | `ANDROID_KEYSTORE_PASSWORD` | keystore password |
+   | `ANDROID_KEY_PASSWORD` | key password |
+   | `ANDROID_KEY_ALIAS` | key alias (optional, defaults to `android`) |
+
+   The keystore itself is never committed (`.gitignore` excludes `*.keystore` and `*.jks`).
+3. **Run the Build Android app workflow** (`.github/workflows/android.yml`) from the Actions tab, or push a tag such as `v1.0.0`. It checks that the live site is deployed, generates the project with `bubblewrap update`, builds and signs `app-release-signed.apk` and `app-release-bundle.aab`, and uploads them with an `assetlinks.json` file as the **android-release** artifact. The build number (`github.run_number`) is used as the Android `versionCode`.
+
+### One-time: Digital Asset Links
+
+For the app to open without Chrome's address bar, the site origin must serve `https://rayanekch.github.io/.well-known/assetlinks.json` containing the app's package name and the signing certificate's SHA-256 fingerprint. The workflow prints the fingerprint in its summary and puts the ready file inside the **android-release** artifact.
+
+Because the origin root of a GitHub Pages *user* site can't be written by this project repository, copy that `assetlinks.json` into the `.well-known/` folder of the `RayaneKch.github.io` repository (or serve it from the root of a custom domain). Until it is published, the app still works, but Chrome falls back to showing the address bar.
+
+If the site moves to its own domain, commit the same file as `web/.well-known/assetlinks.json`: `build.py` copies `web/.well-known/` into the built site.
 
 ## Contributing
 

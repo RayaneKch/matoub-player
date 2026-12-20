@@ -3318,9 +3318,12 @@
   restore();
   renderBar();
   if (isTV()) tvFocusFirst();
-  const initialQ = new URLSearchParams(location.search).get("q");
+  const bootParams = new URLSearchParams(location.search);
+  const initialQ = bootParams.get("q");
   if (initialQ) {
     input.value = initialQ;
     renderSearch(initialQ);
+  } else if (bootParams.has("q")) {
+    input.focus(); // app shortcut "Search": land straight in the search box
   }
 })();
