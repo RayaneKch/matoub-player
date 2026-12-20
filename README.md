@@ -120,7 +120,7 @@ For most people, installing the PWA from Chrome is enough and needs no build. To
 
 For the app to open without Chrome's address bar, the site origin must serve `https://rayanekch.github.io/.well-known/assetlinks.json` containing the app's package name and the signing certificate's SHA-256 fingerprint. The workflow prints the fingerprint in its summary and puts the ready file inside the **android-release** artifact.
 
-Because the origin root of a GitHub Pages *user* site can't be written by this project repository, copy that `assetlinks.json` into the `.well-known/` folder of the `RayaneKch.github.io` repository (or serve it from the root of a custom domain). Until it is published, the app still works, but Chrome falls back to showing the address bar.
+Because the origin root of a GitHub Pages *user* site can't be written by this project repository, copy that `assetlinks.json` into the `.well-known/` folder of the `RayaneKch.github.io` repository (or serve it from the root of a custom domain). Until it is published, the app still works, but Chrome falls back to showing the address bar. If you distribute through Google Play with Play App Signing, the APK installed from Play is signed by Google's app signing key, so add that certificate's SHA-256 fingerprint from Play Console → App integrity to `sha256_cert_fingerprints` as well (the generated file only has the upload key's fingerprint).
 
 If the site moves to its own domain, commit the same file as `web/.well-known/assetlinks.json`: `build.py` copies `web/.well-known/` into the built site.
 

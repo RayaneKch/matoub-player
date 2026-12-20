@@ -17,7 +17,6 @@ concurrency:
 
 env:
   TWA_DIR: build/twa
-  PACKAGE_ID: io.github.rayanekch.matoub
 
 jobs:
   build:
@@ -75,6 +74,8 @@ jobs:
         run: |
           mkdir -p "$HOME/.bubblewrap"
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          # Bubblewrap's SDK check looks for tools/ or bin/ under the SDK root.
+          mkdir -p "$SDK/tools"
           printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "$SDK" > "$HOME/.bubblewrap/config.json"
 
       - name: Prepare the TWA project
@@ -114,7 +115,7 @@ jobs:
           BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: >-
           bubblewrap build
-          --signingKeyPath "$GITHUB_WORKSPACE/$TWA_DIR/android.keystore"
+          --signingKeyPath "./android.keystore"
           --signingKeyAlias "$ANDROID_KEY_ALIAS"
 
       - name: Write assetlinks.json
