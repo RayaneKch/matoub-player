@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import io.github.rayanekch.matoub.MatoubApplication
 import io.github.rayanekch.matoub.data.Exports
 import io.github.rayanekch.matoub.data.Song
 import io.github.rayanekch.matoub.play.PlayerViewModel
@@ -79,6 +80,7 @@ private enum class Tab(val token: String, val label: String, val icon: ImageVect
 private sealed interface Overlay {
     data object Themes : Overlay
     data object Queue : Overlay
+    data object Cache : Overlay
     data class Playlist(val songId: Int) : Overlay
 }
 
@@ -247,6 +249,13 @@ fun MatoubApp(vm: PlayerViewModel) {
         }
     }
 
+    // ---- Offline artwork: warm every album cover into Coil's disk cache --------
+    LaunchedEffect(library) {
+        library?.let { loaded ->
+            MatoubApplication.prefetchArtwork(context, loaded.albums.map { it.cover })
+        }
+    }
+
     // ---- File exports / imports -------------------------------------------------
     val saveSongLyrics: (io.github.rayanekch.matoub.data.Library, Song) -> Unit = { lib, song ->
         if (!song.hasLyrics) {
@@ -342,6 +351,7 @@ fun MatoubApp(vm: PlayerViewModel) {
                                 onOpenAlbum = { push(albumToken(it)) },
                                 onOpenPlaylistPicker = { sheet = Overlay.Playlist(it) },
                                 onOpenQueue = { sheet = Overlay.Queue },
+                                onOpenCache = { sheet = Overlay.Cache },
                                 onSaveFile = fileSaver,
                                 onToast = toast,
                             )
@@ -365,6 +375,7 @@ fun MatoubApp(vm: PlayerViewModel) {
                         onToggleLyricsOnPlay = toggleLyricsOnPlay,
                         onOpenThemes = { sheet = Overlay.Themes },
                         onOpenQueue = { sheet = Overlay.Queue },
+                        onOpenCache = { sheet = Overlay.Cache },
                         onOpenArtist = { push("artist") },
                         onOpenAbout = { push("about") },
                     )
@@ -639,6 +650,10 @@ fun MatoubApp(vm: PlayerViewModel) {
                 sheet = null
                 toast("Thème : ${paletteFor(id).label}.")
             },
+            onDismiss = { sheet = null },
+        )
+        Overlay.Cache -> OfflineCacheSheet(
+            onToast = toast,
             onDismiss = { sheet = null },
         )
         Overlay.Queue -> {

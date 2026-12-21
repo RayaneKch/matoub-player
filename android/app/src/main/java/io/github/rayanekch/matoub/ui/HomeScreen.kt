@@ -63,6 +63,7 @@ fun HomeScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize().background(p.bg)) {
         val wide = maxWidth >= 700.dp
+        val compactLandscape = maxHeight < 500.dp && maxWidth > maxHeight
         val columns = if (wide) (maxWidth.value / 178f).toInt().coerceAtLeast(3) else 3
 
         LazyColumn(
@@ -75,32 +76,42 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .background(heroBrush(p))
                         .padding(horizontal = 16.dp, vertical = 0.dp)
-                        .padding(top = 26.dp, bottom = 18.dp),
+                        .padding(top = if (compactLandscape) 10.dp else 26.dp, bottom = if (compactLandscape) 10.dp else 18.dp),
                 ) {
-                    Text(
-                        "DISCOGRAPHIE COMPLÈTE",
-                        color = p.fg.copy(alpha = 0.92f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.1.sp,
-                    )
-                    Spacer(Modifier.height(4.dp))
+                    if (!compactLandscape) {
+                        Text(
+                            "DISCOGRAPHIE COMPLÈTE",
+                            color = p.fg.copy(alpha = 0.92f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
                     Text(
                         "Matoub Lounès",
                         color = p.fg,
-                        fontSize = if (wide) 54.sp else 38.sp,
-                        lineHeight = if (wide) 56.sp else 40.sp,
+                        fontSize = when {
+                            compactLandscape -> 32.sp
+                            wide -> 54.sp
+                            else -> 38.sp
+                        },
+                        lineHeight = when {
+                            compactLandscape -> 34.sp
+                            wide -> 56.sp
+                            else -> 40.sp
+                        },
                         fontWeight = FontWeight.Black,
                         letterSpacing = (-1).sp,
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(if (compactLandscape) 4.dp else 8.dp))
                     Text(
                         "${albumCountLabel(library.albums.size)} · ${songCountLabelSite(totalSongs)}$span",
                         color = p.fg.copy(alpha = 0.84f),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                     )
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(if (compactLandscape) 10.dp else 18.dp))
 
                     val primary = "Lecture aléatoire"
                     val shuffleAlbums = "Mélanger les albums"
@@ -129,16 +140,18 @@ fun HomeScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(18.dp))
-                    Text(
-                        "L’intégralité des paroles de Matoub Lounès en un seul endroit : tous ses albums et leurs chansons, " +
-                            "avec les paroles en kabyle et leur synchronisation pour suivre chaque chanson. Tout s’écoute " +
-                            "directement dans le lecteur, sans compte ; les paroles s’exportent en fichier ou se consultent hors ligne.",
-                        color = p.fg,
-                        fontSize = 14.sp,
-                        lineHeight = 21.sp,
-                    )
-                    Spacer(Modifier.height(10.dp))
+                    if (!compactLandscape) {
+                        Spacer(Modifier.height(18.dp))
+                        Text(
+                            "L’intégralité des paroles de Matoub Lounès en un seul endroit : tous ses albums et leurs chansons, " +
+                                "avec les paroles en kabyle et leur synchronisation pour suivre chaque chanson. Tout s’écoute " +
+                                "directement dans le lecteur, sans compte ; les paroles s’exportent en fichier ou se consultent hors ligne.",
+                            color = p.fg,
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp,
+                        )
+                    }
+                    Spacer(Modifier.height(if (compactLandscape) 4.dp else 10.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),

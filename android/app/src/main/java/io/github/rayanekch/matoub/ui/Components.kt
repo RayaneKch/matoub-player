@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
@@ -91,7 +92,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import io.github.rayanekch.matoub.R
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -139,23 +144,18 @@ fun SiteLogo(modifier: Modifier = Modifier, size: Dp = 36.dp) {
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.28f))
+            .semantics { contentDescription = "Logo Matoub Lounès" }
+            .clip(RoundedCornerShape(size * 0.2667f))
             .background(p.accent),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = this.size.width
-            val h = this.size.height
-            val cx = w / 2f
-            val cy = h / 2f
-            val stroke = w * 0.085f
-            val c = p.onAccent
-            // Stylised Tifinagh yaz (ⵣ): a vertical stem and two arms.
-            drawLine(c, Offset(cx, cy - h * 0.27f), Offset(cx, cy + h * 0.27f), stroke, StrokeCap.Round)
-            drawLine(c, Offset(cx - w * 0.24f, cy - h * 0.02f), Offset(cx + w * 0.24f, cy - h * 0.02f), stroke, StrokeCap.Round)
-            drawLine(c, Offset(cx, cy - h * 0.02f), Offset(cx - w * 0.2f, cy + h * 0.24f), stroke, StrokeCap.Round)
-            drawLine(c, Offset(cx, cy - h * 0.02f), Offset(cx + w * 0.2f, cy + h * 0.24f), stroke, StrokeCap.Round)
-        }
+        // Same Tifinagh yaz mask as the site's header logo (web/icons/yaz-mask.svg).
+        Icon(
+            painter = painterResource(R.drawable.ic_yaz),
+            contentDescription = null,
+            tint = p.onAccent,
+            modifier = Modifier.fillMaxSize(0.64f),
+        )
     }
 }
 
@@ -1344,6 +1344,7 @@ fun AppTopBar(
     onToggleLyricsOnPlay: () -> Unit = {},
     onOpenThemes: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
+    onOpenCache: () -> Unit = {},
     onOpenArtist: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -1397,6 +1398,10 @@ fun AppTopBar(
                 SiteMenuItem("Thème…", Icons.Filled.Palette) {
                     menuOpen = false
                     onOpenThemes()
+                }
+                SiteMenuItem("Cache hors ligne…", Icons.Filled.CloudDownload) {
+                    menuOpen = false
+                    onOpenCache()
                 }
                 SiteMenuItem(
                     text = if (lyricsOnPlay) "Paroles à la lecture : oui" else "Paroles à la lecture : non",

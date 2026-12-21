@@ -100,7 +100,7 @@ A track with no lyrics (an instrumental) has no `.txt` and no `.lrc`; it is list
 
 The Android app in `android/` is native Kotlin with Jetpack Compose (Material 3) and Media3/ExoPlayer. It is not a browser wrapper: no URL bar, no WebView, and no asset links file to publish. Package `io.github.rayanekch.matoub`, minSdk 24 (Android 7.0+), compile/target SDK 36.
 
-`scripts/gen_android_data.py` bundles the discography into `android/app/src/main/assets/library.json` from the same sources as the website: 28 albums, 224 songs, cover URLs, audio stream URLs and 223 synced lyric sets. Browsing, search and lyrics work offline; audio streams from archive.org, so playback needs a network connection.
+`scripts/gen_android_data.py` bundles the discography into `android/app/src/main/assets/library.json` from the same sources as the website: 28 albums, 224 songs, cover URLs, audio stream URLs and 223 synced lyric sets. Browsing, search and lyrics work offline; audio streams from archive.org and played tracks and album covers are cached automatically on the device for offline listening (up to 1.5 GB of audio and 256 MB of artwork), with cache sizes and clear buttons under « Cache hors ligne… » in the overflow menu.
 
 ### App features
 
@@ -110,10 +110,13 @@ The Android app in `android/` is native Kotlin with Jetpack Compose (Material 3)
 - **Index**: all 224 songs alphabetically with a fast-scroll alphabet rail, sortable by title, album or duration, plus favorites and per-row actions (play next, add to queue, add to playlist, download lyrics).
 - **Bibliothèque**: favorites, recently played, and playlists (create, rename, delete, add/remove songs, play, import, export M3U/JSON, share).
 - **Album pages**: cover, year, track count, total length, track list, play/shuffle buttons, lyrics ZIP export, and an Internet Archive link.
-- **Bespoke Now Playing**: Retro Music-style full-screen player with a large rounded cover, centered title/artist/album, seek bar with elapsed/total time, shuffle/previous/accent play-pause/next/repeat transport, and a labeled bottom action bar (Favori, Paroles, File with queue count, Playlist, Partager) plus an overflow menu. The page follows the current track: next, previous and auto-advance swap it in place.
+- **Bespoke Now Playing**: Retro Music-style full-screen player with a large rounded cover over a blurred, cover-tinted backdrop, centered title/artist/album, seek bar with elapsed/total time, shuffle/previous/accent play-pause/next/repeat transport, and a labeled bottom action bar (Favori, Paroles, File with queue count, Playlist, Partager) plus an overflow menu. The page follows the current track: next, previous and auto-advance swap it in place. On the player page, swipe down to dismiss, swipe left/right for next/previous and swipe up to open the lyrics; in compact landscape and on tablets the player switches to a two-pane layout (cover on the left, controls on the right).
 - **Lyrics page**: lyrics open as their own full page (not squeezed under the controls), with a back arrow to the player, Synchro/Texte tabs, timing/size/align/auto-scroll tools, quote mode and fullscreen; the active line is highlighted and kept centered karaoke-style.
 - **Synced lyrics**: tap any line to jump to that moment, an interlude bar counts down long gaps, quote selection offers copy/PNG image/text/`.txt`, and songs without lyrics fall back to an instrumental label.
+- **Offline cache**: media3 `SimpleCache` on disk keeps played songs and Coil keeps album artwork, so the last-played track and covers keep working without a connection; the overflow menu shows used space and lets you clear either cache.
+- **Branding and icon**: the header logo is the site logo (Tifinagh yaz tinted on an accent rounded block, radius 8/30) and the adaptive launcher icon ships a monochrome (themed icons, Android 13+) layer.
 - **Look and feel**: 13 persisted themes applied instantly across the whole app, including the player.
+- **Large screens**: landscape and tablet layouts adapt (multi-column home grid, side-by-side album and library panes, two-pane player and a wide lyrics page).
 - **Memory**: favorites, recently played, playlists, queue, shuffle/repeat mode, lyrics preferences, theme and the last track and position are saved locally so the app reopens where it left off.
 - **Playback**: background playback with a media notification, lock-screen and headset controls; audio streams from archive.org.
 
@@ -128,6 +131,16 @@ cd android
 ```
 
 The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. The app uses the same package name as the earlier browser wrapper; uninstall that old build before installing a debug APK (different signing key).
+
+### Tests
+
+```bash
+cd android
+./gradlew testDebugUnitTest              # JVM unit tests for search, playlists, M3U/JSON import/export
+./gradlew connectedDebugAndroidTest      # Compose smoke tests on a running emulator or device
+```
+
+The Compose smoke tests launch `MainActivity`, check the header logo and bottom tabs, and switch to the search tab; they need an Android emulator (`matoub_test`, API 36) or a connected device with USB debugging enabled.
 
 ### Release builds from GitHub Actions
 

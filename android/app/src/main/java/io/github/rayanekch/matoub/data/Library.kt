@@ -220,9 +220,13 @@ class Library(val albums: List<Album>, val songs: List<Song>) {
                     continue
                 }
                 if (line.startsWith("#")) continue
+                val pendingMatch = pendingTitle?.let { raw ->
+                    // Exports use "Artist - Title"; accept both the full label and the bare title.
+                    byTitle[normalize(raw)] ?: byTitle[normalize(raw.substringAfterLast(" - ").trim())]
+                }
                 val song = byAudio[line]
                     ?: songs.firstOrNull { it.slug.isNotBlank() && line.endsWith("/" + it.slug) }
-                    ?: pendingTitle?.let { byTitle[normalize(it)] }
+                    ?: pendingMatch
                 if (song != null && song.id !in out) out.add(song.id)
                 pendingTitle = null
             }
