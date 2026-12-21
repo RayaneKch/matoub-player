@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -159,19 +160,32 @@ fun MatoubApp(vm: PlayerViewModel) {
     // ---- Navigation: bottom tabs with a pushed-screen stack --------------------
     var query by rememberSaveable { mutableStateOf("") }
     var navStack by rememberSaveable { mutableStateOf(listOf(Tab.Home.token)) }
+    // When the song route is opened by "Paroles à la lecture", it starts on the
+    // lyrics page instead of the player page.
+    var lyricsStartFor by rememberSaveable { mutableStateOf<Int?>(null) }
     val screen = screenFromToken(navStack.last())
     val currentTab = Tab.values().firstOrNull { it.token == navStack.last() }
     val hasBack = navStack.size > 1
 
     val push: (String) -> Unit = { token ->
         focusManager.clearFocus()
+        if (!token.startsWith("song:")) lyricsStartFor = null
         if (navStack.lastOrNull() != token) navStack = navStack + token
     }
+    val openSong: (Int) -> Unit = { id ->
+        lyricsStartFor = null
+        push(songToken(id))
+    }
     val pop: () -> Unit = {
-        if (navStack.size > 1) navStack = navStack.dropLast(1)
+        if (navStack.size > 1) {
+            val next = navStack.dropLast(1)
+            navStack = next
+            if (next.lastOrNull()?.startsWith("song:") != true) lyricsStartFor = null
+        }
     }
     val selectTab: (Tab) -> Unit = { tab ->
         if (tab != Tab.Search) query = ""
+        lyricsStartFor = null
         focusManager.clearFocus()
         navStack = listOf(tab.token)
     }
@@ -185,6 +199,22 @@ fun MatoubApp(vm: PlayerViewModel) {
     }
     BackHandler(enabled = hasBack || (screen is Screen.Search && query.isNotEmpty())) { handleBack() }
 
+    // ---- The Now Playing page follows the current track ------------------------
+    // Pressing next/previous (or auto-advance) while the player is open swaps
+    // the top song route so the screen shows what is actually playing.
+    var lastCurrentSongId by remember { mutableStateOf(currentSongId) }
+    LaunchedEffect(currentSongId) {
+        val cur = currentSongId
+        val prev = lastCurrentSongId
+        lastCurrentSongId = cur
+        if (cur != null && cur != prev && navStack.lastOrNull()?.startsWith("song:") == true) {
+            if (vm.library.value?.songById?.containsKey(cur) == true && navStack.last() != songToken(cur)) {
+                navStack = navStack.dropLast(1) + songToken(cur)
+            }
+            if (!lyricsOnPlay) lyricsStartFor = null
+        }
+    }
+
     // ---- "Paroles à la lecture": open the song whenever playback starts --------
     var autoOpenedFor by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(currentSongId, isPlaying, lyricsOnPlay) {
@@ -195,7 +225,13 @@ fun MatoubApp(vm: PlayerViewModel) {
         }
         if (lyricsOnPlay && isPlaying && autoOpenedFor != id) {
             autoOpenedFor = id
-            push(songToken(id))
+            lyricsStartFor = id
+            val stack = navStack
+            navStack = if (stack.lastOrNull()?.startsWith("song:") == true) {
+                stack.dropLast(1) + songToken(id)
+            } else {
+                stack + songToken(id)
+            }
         }
     }
 
@@ -277,7 +313,13 @@ fun MatoubApp(vm: PlayerViewModel) {
         if (next) {
             currentSongId?.let { id ->
                 autoOpenedFor = id
-                push(songToken(id))
+                lyricsStartFor = id
+                val stack = navStack
+                navStack = if (stack.lastOrNull()?.startsWith("song:") == true) {
+                    stack.dropLast(1) + songToken(id)
+                } else {
+                    stack + songToken(id)
+                }
             }
         }
     }
@@ -289,17 +331,21 @@ fun MatoubApp(vm: PlayerViewModel) {
                 val songId = screen.songId
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (loaded != null && loaded.songById.containsKey(songId)) {
-                        NowPlayingScreen(
-                            vm = vm,
-                            library = loaded,
-                            songId = songId,
-                            onBack = pop,
-                            onOpenAlbum = { push(albumToken(it)) },
-                            onOpenPlaylistPicker = { sheet = Overlay.Playlist(it) },
-                            onOpenQueue = { sheet = Overlay.Queue },
-                            onSaveFile = fileSaver,
-                            onToast = toast,
-                        )
+                        val startsOnLyrics = lyricsStartFor == songId
+                        key(songId, startsOnLyrics) {
+                            NowPlayingScreen(
+                                vm = vm,
+                                library = loaded,
+                                songId = songId,
+                                startWithLyrics = startsOnLyrics,
+                                onBack = pop,
+                                onOpenAlbum = { push(albumToken(it)) },
+                                onOpenPlaylistPicker = { sheet = Overlay.Playlist(it) },
+                                onOpenQueue = { sheet = Overlay.Queue },
+                                onSaveFile = fileSaver,
+                                onToast = toast,
+                            )
+                        }
                     } else {
                         LaunchedEffect(songId) { pop() }
                     }
@@ -389,7 +435,7 @@ fun MatoubApp(vm: PlayerViewModel) {
                             query = query,
                             onQueryChange = { query = it },
                             currentSongId = currentSongId,
-                            onOpenSong = { push(songToken(it)) },
+                            onOpenSong = { openSong(it) },
                             onOpenAlbum = { push(albumToken(it)) },
                             onPlayHit = { songId, ids -> vm.playCollection(ids, songId, false) },
                         )
@@ -407,7 +453,7 @@ fun MatoubApp(vm: PlayerViewModel) {
                                 vm.clearRecent()
                                 toast("Écoutes récentes effacées.")
                             },
-                            onOpenSong = { push(songToken(it)) },
+                            onOpenSong = { openSong(it) },
                             onToggleFavorite = { vm.toggleFavorite(it) },
                             onPlayNext = { vm.playNext(it) },
                             onAddToQueue = { vm.addToQueue(it) },
@@ -482,7 +528,7 @@ fun MatoubApp(vm: PlayerViewModel) {
                                 val album = song?.let { loaded.albumById[it.albumId] }
                                 vm.playSong(id, album?.songIds ?: listOf(id))
                             },
-                            onOpenSong = { push(songToken(it)) },
+                            onOpenSong = { openSong(it) },
                             onToggleFavorite = { vm.toggleFavorite(it) },
                             onPlayNext = { vm.playNext(it) },
                             onAddToQueue = { vm.addToQueue(it) },
@@ -500,7 +546,7 @@ fun MatoubApp(vm: PlayerViewModel) {
                                     favorites = favorites,
                                     onPlayAlbum = { shuffle -> vm.playAlbum(album.id, shuffle) },
                                     onPlaySong = { id -> vm.playSong(id, album.songIds) },
-                                    onOpenSong = { push(songToken(it)) },
+                                    onOpenSong = { openSong(it) },
                                     onToggleFavorite = { vm.toggleFavorite(it) },
                                     onPlayNext = { vm.playNext(it) },
                                     onAddToQueue = { vm.addToQueue(it) },
@@ -544,7 +590,7 @@ fun MatoubApp(vm: PlayerViewModel) {
                         isBuffering = isBuffering,
                         positionMs = positionMs,
                         durationMs = durationMs,
-                        onOpen = { push(songToken(playingSong.id)) },
+                        onOpen = { openSong(playingSong.id) },
                         onTogglePlay = { vm.togglePlayPause() },
                         onNext = { vm.next() },
                         modifier = if (hasBack) Modifier.navigationBarsPadding() else Modifier,

@@ -1,5 +1,13 @@
 package io.github.rayanekch.matoub.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,6 +40,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -46,6 +55,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
@@ -78,15 +88,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -118,12 +131,12 @@ private fun lyricAlignment(align: String): TextAlign = when (align) {
     else -> TextAlign.Start
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NowPlayingScreen(
     vm: PlayerViewModel,
     library: Library,
     songId: Int,
+    startWithLyrics: Boolean = false,
     onBack: () -> Unit,
     onOpenAlbum: (Int) -> Unit,
     onOpenPlaylistPicker: (Int) -> Unit,
@@ -160,16 +173,23 @@ fun NowPlayingScreen(
     val albumTitle = album?.title ?: ""
     val albumYear = album?.year ?: 0
 
+    // Two pages, like Retro Music / Namida: the player, and the lyrics page.
+    var page by rememberSaveable(songId) { mutableStateOf(if (startWithLyrics) 1 else 0) }
     var quoting by remember(songId) { mutableStateOf(false) }
     val selected = remember(songId) { mutableStateListOf<Int>() }
     var quoteOpen by remember(songId) { mutableStateOf(false) }
     var fullscreen by remember(songId) { mutableStateOf(false) }
     var showSettings by rememberSaveable(songId) { mutableStateOf(false) }
     var menuOpen by remember(songId) { mutableStateOf(false) }
+    var lyricsMenuOpen by remember(songId) { mutableStateOf(false) }
 
     val setQuoting: (Boolean) -> Unit = { on ->
         quoting = on
         if (!on) selected.clear()
+    }
+
+    BackHandler(enabled = page == 1) {
+        if (quoting) setQuoting(false) else page = 0
     }
 
     val durMs = if (isCurrent && durationMs > 0) durationMs else song.durationSec * 1000L
@@ -229,446 +249,603 @@ fun NowPlayingScreen(
         )
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(palette.bg)) {
+    val statusLabel = when {
+        isCurrent && isPlaying -> "EN LECTURE"
+        isCurrent -> "EN PAUSE"
+        else -> "LECTEUR"
+    }
+
+    val anchorPx = with(LocalDensity.current) { 68.dp.roundToPx() }
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(palette.panel, palette.bg, palette.bg)))
+            .drawBehind {
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(palette.accent.copy(alpha = 0.14f), Color.Transparent),
+                        center = Offset(size.width / 2f, size.height * 0.29f),
+                        radius = size.width * 0.80f,
+                    ),
+                )
+            },
+    ) {
         val wide = maxWidth >= 700.dp
         val coverSize = minOf(
-            maxWidth - if (wide) 260.dp else 84.dp,
-            maxHeight * (if (maxHeight < 700.dp) 0.24f else 0.33f),
-        ).coerceAtLeast(132.dp)
-        val lineSize: TextUnit = ((if (wide) 26f else 20f) * lyricsScale).sp
+            maxWidth - if (wide) 260.dp else 48.dp,
+            maxHeight * (if (maxHeight < 700.dp) 0.34f else 0.42f),
+        ).coerceAtLeast(140.dp)
+        val lineSize: TextUnit = ((if (wide) 26f else 21f) * lyricsScale).sp
         val listState = rememberLazyListState()
 
-        // Auto-scroll keeps the active line around a third from the top.
-        LaunchedEffect(activeIndex, autoScroll, isPlaying, viewMode, showSettings, quoting) {
-            if (!isCurrent || !isPlaying || !autoScroll) return@LaunchedEffect
-            if (viewMode != "synced" || activeIndex < 0 || fullscreen) return@LaunchedEffect
+        // Karaoke-style auto-scroll keeps the active line around the middle.
+        LaunchedEffect(activeIndex, autoScroll, isPlaying, viewMode, showSettings, page, quoting, fullscreen) {
+            if (page != 1 || fullscreen || quoting || !isCurrent || !isPlaying || !autoScroll) return@LaunchedEffect
+            if (viewMode != "synced" || activeIndex < 0) return@LaunchedEffect
             val viewport = listState.layoutInfo.viewportSize.height
-            val offset = if (viewport > 0) -(viewport / 3) else 0
-            listState.animateScrollToItem(activeIndex, offset)
+            if (viewport > 0) listState.animateScrollToItem(activeIndex, -(viewport / 2) + anchorPx)
         }
 
-        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-            // ---- player top bar -------------------------------------------------
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .height(56.dp)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-                    Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = "Réduire le lecteur",
-                        tint = palette.fg,
-                        modifier = Modifier.size(28.dp),
-                    )
+        AnimatedContent(
+            targetState = page,
+            transitionSpec = {
+                if (targetState > initialState) {
+                    (slideInVertically(tween(260)) { it / 2 } + fadeIn(tween(200))) togetherWith
+                        fadeOut(tween(160))
+                } else {
+                    fadeIn(tween(200)) togetherWith
+                        (slideOutVertically(tween(260)) { it / 2 } + fadeOut(tween(160)))
                 }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "EN LECTURE",
-                        color = palette.muted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp,
-                    )
-                    Text(
-                        text = albumTitle.ifBlank { "Matoub Lounès" },
-                        color = palette.fg,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Box {
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(44.dp)) {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = "Plus d’options",
-                            tint = palette.fg,
-                            modifier = Modifier.size(23.dp),
-                        )
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = palette.elev) {
-                        SiteMenuItem("File d’attente", Icons.Filled.QueueMusic) {
-                            menuOpen = false
-                            onOpenQueue()
-                        }
-                        SiteMenuItem("Ajouter à une playlist", Icons.Filled.PlaylistAdd) {
-                            menuOpen = false
-                            onOpenPlaylistPicker(song.id)
-                        }
-                        SiteMenuItem("Partager", Icons.Filled.Share) {
-                            menuOpen = false
-                            share()
-                        }
-                        if (hasLyrics) {
-                            SiteMenuItem("Copier les paroles", Icons.Filled.ContentCopy) {
-                                menuOpen = false
-                                copyLyrics()
-                            }
-                            SiteMenuItem("Paroles (.txt)", Icons.Filled.Download) {
-                                menuOpen = false
-                                saveTxt()
-                            }
-                        }
-                        if (hasSync) {
-                            SiteMenuItem("Paroles synchronisées (.lrc)", Icons.Filled.Download) {
-                                menuOpen = false
-                                saveLrc()
-                            }
-                        }
-                        if (album != null && album.archive.isNotBlank()) {
-                            SiteMenuItem("Internet Archive", Icons.Filled.OpenInNew) {
-                                menuOpen = false
-                                openUrl(context, album.archive)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ---- bespoke player --------------------------------------------------
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (wide) 40.dp else 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(Modifier.height(if (wide) 14.dp else 6.dp))
-                Box(
-                    modifier = Modifier
-                        .size(coverSize)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(palette.elev)
-                        .then(
-                            if (album != null) {
-                                Modifier.clickable(role = Role.Button) { onOpenAlbum(album.id) }
-                            } else {
-                                Modifier
-                            },
-                        ),
-                ) {
-                    Cover(
-                        url = album?.cover,
-                        modifier = Modifier.fillMaxSize(),
-                        cornerRadius = 18.dp,
-                        contentDescription = if (album != null) "Pochette de l’album ${album.title}" else null,
-                        glyphSize = 52.sp,
-                    )
-                }
-                Spacer(Modifier.height(if (wide) 20.dp else 13.dp))
-                Text(
-                    text = song.title,
-                    color = palette.fg,
-                    fontSize = if (wide) 30.sp else 22.sp,
-                    lineHeight = if (wide) 34.sp else 26.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = (-0.5).sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(3.dp))
-                val metaLine = buildList {
-                    add("Matoub Lounès")
-                    if (albumTitle.isNotBlank()) add(albumTitle)
-                    if (albumYear > 0) add(albumYear.toString())
-                }.joinToString(" · ")
-                Text(
-                    text = metaLine,
-                    color = palette.muted,
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(if (wide) 16.dp else 8.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = fmtTime(shownPos),
-                        color = palette.muted,
-                        fontSize = 11.sp,
-                        modifier = Modifier.width(42.dp),
-                    )
-                    SiteSlider(
-                        value = progress,
-                        onValueChange = { fraction ->
-                            if (isCurrent && durMs > 0) vm.seekTo((fraction * durMs).toLong())
-                        },
-                        enabled = isCurrent && durMs > 0,
-                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                    )
-                    Text(
-                        text = fmtTime(shownDur),
-                        color = palette.muted,
-                        fontSize = 11.sp,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.width(42.dp),
-                    )
-                }
-                Spacer(Modifier.height(if (wide) 8.dp else 2.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    RoundIconButton(
-                        icon = Icons.Filled.Shuffle,
-                        contentDescription = "Aléatoire",
-                        onClick = { vm.toggleShuffle() },
-                        active = shuffle,
-                        tint = if (shuffle) palette.accentText else palette.muted,
-                        modifier = Modifier.size(46.dp),
-                        iconSize = 20.dp,
-                    )
-                    Spacer(Modifier.width(if (wide) 24.dp else 12.dp))
-                    RoundIconButton(
-                        icon = Icons.Filled.SkipPrevious,
-                        contentDescription = "Précédent",
-                        onClick = { vm.previous() },
-                        tint = palette.fg,
-                        modifier = Modifier.size(56.dp),
-                        iconSize = 32.dp,
-                    )
-                    Spacer(Modifier.width(if (wide) 18.dp else 8.dp))
-                    Box(
+            },
+            label = "np-pages",
+            modifier = Modifier.fillMaxSize(),
+        ) { currentPage ->
+            if (currentPage == 0) {
+                // ================= PLAYER PAGE =====================================
+                Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+                    // ---- top bar --------------------------------------------------
+                    Row(
                         modifier = Modifier
-                            .size(if (wide) 76.dp else 66.dp)
-                            .clip(CircleShape)
-                            .background(palette.fg)
-                            .clickable(role = Role.Button, onClick = playSong),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .height(56.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (isCurrent && isBuffering) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(26.dp),
-                                color = palette.bg,
-                                strokeWidth = 2.5.dp,
-                            )
-                        } else {
+                        IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
                             Icon(
-                                imageVector = if (isCurrent && isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (isCurrent && isPlaying) "Pause" else "Lecture",
-                                tint = palette.bg,
-                                modifier = Modifier.size(if (wide) 38.dp else 34.dp),
+                                imageVector = Icons.Filled.KeyboardArrowDown,
+                                contentDescription = "Réduire le lecteur",
+                                tint = palette.fg,
+                                modifier = Modifier.size(28.dp),
                             )
                         }
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = statusLabel,
+                                color = palette.muted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.4.sp,
+                            )
+                            Text(
+                                text = albumTitle.ifBlank { "Matoub Lounès" },
+                                color = palette.fg,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(44.dp)) {
+                                Icon(
+                                    imageVector = Icons.Filled.MoreVert,
+                                    contentDescription = "Plus d’options",
+                                    tint = palette.fg,
+                                    modifier = Modifier.size(23.dp),
+                                )
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = palette.elev) {
+                                SiteMenuItem("File d’attente", Icons.Filled.QueueMusic) {
+                                    menuOpen = false
+                                    onOpenQueue()
+                                }
+                                SiteMenuItem("Ajouter à une playlist", Icons.Filled.PlaylistAdd) {
+                                    menuOpen = false
+                                    onOpenPlaylistPicker(song.id)
+                                }
+                                SiteMenuItem("Partager", Icons.Filled.Share) {
+                                    menuOpen = false
+                                    share()
+                                }
+                                if (hasSync) {
+                                    SiteMenuItem("Citer des lignes", Icons.Filled.FormatQuote) {
+                                        menuOpen = false
+                                        quoting = true
+                                        page = 1
+                                    }
+                                }
+                                if (hasLyrics) {
+                                    SiteMenuItem("Copier les paroles", Icons.Filled.ContentCopy) {
+                                        menuOpen = false
+                                        copyLyrics()
+                                    }
+                                    SiteMenuItem("Paroles (.txt)", Icons.Filled.Download) {
+                                        menuOpen = false
+                                        saveTxt()
+                                    }
+                                }
+                                if (hasSync) {
+                                    SiteMenuItem("Paroles synchronisées (.lrc)", Icons.Filled.Download) {
+                                        menuOpen = false
+                                        saveLrc()
+                                    }
+                                }
+                                if (album != null && album.archive.isNotBlank()) {
+                                    SiteMenuItem("Internet Archive", Icons.Filled.OpenInNew) {
+                                        menuOpen = false
+                                        openUrl(context, album.archive)
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Spacer(Modifier.width(if (wide) 18.dp else 8.dp))
-                    RoundIconButton(
-                        icon = Icons.Filled.SkipNext,
-                        contentDescription = "Suivant",
-                        onClick = { vm.next() },
-                        tint = palette.fg,
-                        modifier = Modifier.size(56.dp),
-                        iconSize = 32.dp,
-                    )
-                    Spacer(Modifier.width(if (wide) 24.dp else 12.dp))
-                    RoundIconButton(
-                        icon = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                        contentDescription = "Répétition",
-                        onClick = { vm.cycleRepeatMode() },
-                        active = repeatMode != Player.REPEAT_MODE_OFF,
-                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) palette.accentText else palette.muted,
-                        modifier = Modifier.size(46.dp),
-                        iconSize = 20.dp,
-                    )
-                }
-                Spacer(Modifier.height(if (wide) 6.dp else 0.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    RoundIconButton(
-                        icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = if (isFavorite) "Retirer des favoris" else "Ajouter aux favoris",
-                        onClick = { vm.toggleFavorite(song.id) },
-                        active = isFavorite,
-                        tint = if (isFavorite) palette.accent else palette.muted,
-                        modifier = Modifier.size(46.dp),
-                        iconSize = 22.dp,
-                    )
-                    RoundIconButton(
-                        icon = Icons.Filled.PlaylistAdd,
-                        contentDescription = "Ajouter à une playlist",
-                        onClick = { onOpenPlaylistPicker(song.id) },
-                        modifier = Modifier.size(46.dp),
-                        iconSize = 22.dp,
-                    )
-                    Box(contentAlignment = Alignment.TopEnd) {
-                        RoundIconButton(
-                            icon = Icons.Filled.QueueMusic,
-                            contentDescription = "File d’attente",
-                            onClick = onOpenQueue,
-                            modifier = Modifier.size(46.dp),
-                            iconSize = 22.dp,
+
+                    // ---- centered player block -------------------------------------
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = if (wide) 44.dp else 22.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        val coverShape = RoundedCornerShape(22.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(coverSize)
+                                .shadow(if (palette.isLight) 12.dp else 22.dp, coverShape, clip = false)
+                                .clip(coverShape)
+                                .background(palette.elev)
+                                .border(1.dp, palette.fg.copy(alpha = 0.07f), coverShape)
+                                .then(
+                                    if (album != null) {
+                                        Modifier.clickable(role = Role.Button) { onOpenAlbum(album.id) }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) {
+                            Cover(
+                                url = album?.cover,
+                                modifier = Modifier.fillMaxSize(),
+                                cornerRadius = 22.dp,
+                                contentDescription = if (album != null) "Pochette de l’album ${album.title}" else null,
+                                glyphSize = 56.sp,
+                            )
+                        }
+                        Spacer(Modifier.height(if (wide) 24.dp else 18.dp))
+                        Text(
+                            text = song.title,
+                            color = palette.fg,
+                            fontSize = if (wide) 30.sp else 23.sp,
+                            lineHeight = if (wide) 34.sp else 27.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-0.4).sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        if (queue.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        val metaLine = buildList {
+                            add("Matoub Lounès")
+                            if (albumTitle.isNotBlank()) add(albumTitle)
+                            if (albumYear > 0) add(albumYear.toString())
+                        }.joinToString(" · ")
+                        Text(
+                            text = metaLine,
+                            color = palette.muted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(if (wide) 18.dp else 10.dp))
+
+                        // ---- seek bar with elapsed / total underneath ------------
+                        SiteSlider(
+                            value = progress,
+                            onValueChange = { fraction ->
+                                if (isCurrent && durMs > 0) vm.seekTo((fraction * durMs).toLong())
+                            },
+                            enabled = isCurrent && durMs > 0,
+                            thumbColor = palette.accent,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+                            Text(
+                                text = fmtTime(shownPos),
+                                color = palette.muted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                text = fmtTime(shownDur),
+                                color = palette.muted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        Spacer(Modifier.height(if (wide) 14.dp else 4.dp))
+
+                        // ---- transport row ---------------------------------------
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Box(contentAlignment = Alignment.BottomCenter) {
+                                RoundIconButton(
+                                    icon = Icons.Filled.Shuffle,
+                                    contentDescription = "Aléatoire",
+                                    onClick = { vm.toggleShuffle() },
+                                    tint = if (shuffle) palette.accentText else palette.muted,
+                                    modifier = Modifier.size(46.dp),
+                                    iconSize = 22.dp,
+                                )
+                                if (shuffle) {
+                                    Box(Modifier.padding(bottom = 4.dp).size(4.dp).clip(CircleShape).background(palette.accent))
+                                }
+                            }
+                            RoundIconButton(
+                                icon = Icons.Filled.SkipPrevious,
+                                contentDescription = "Précédent",
+                                onClick = { vm.previous() },
+                                tint = palette.fg,
+                                modifier = Modifier.size(54.dp),
+                                iconSize = 34.dp,
+                            )
                             Box(
                                 modifier = Modifier
-                                    .padding(top = 4.dp, end = 4.dp)
+                                    .size(if (wide) 80.dp else 72.dp)
+                                    .shadow(if (palette.isLight) 8.dp else 14.dp, CircleShape, clip = false)
                                     .clip(CircleShape)
                                     .background(palette.accent)
-                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    .clickable(role = Role.Button, onClick = playSong),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Text("${queue.size}", color = palette.onAccent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    RoundIconButton(
-                        icon = Icons.Filled.Share,
-                        contentDescription = "Partager",
-                        onClick = share,
-                        modifier = Modifier.size(46.dp),
-                        iconSize = 22.dp,
-                    )
-                }
-            }
-
-            // ---- lyrics panel ----------------------------------------------------
-            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Paroles", color = palette.fg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                if (hasSync) {
-                    PillTab("Synchronisées", viewMode == "synced", { vm.setSyncedLyrics(true) })
-                    Spacer(Modifier.width(6.dp))
-                    PillTab("Texte", viewMode == "plain", { vm.setSyncedLyrics(false) })
-                }
-                if (hasSync && viewMode == "synced") {
-                    RoundIconButton(
-                        icon = Icons.Filled.Tune,
-                        contentDescription = "Réglages des paroles",
-                        onClick = { showSettings = !showSettings },
-                        active = showSettings,
-                        modifier = Modifier.size(42.dp),
-                        iconSize = 20.dp,
-                    )
-                    RoundIconButton(
-                        icon = Icons.Filled.Fullscreen,
-                        contentDescription = "Paroles en plein écran",
-                        onClick = { fullscreen = true },
-                        modifier = Modifier.size(42.dp),
-                        iconSize = 20.dp,
-                    )
-                }
-            }
-            if (hasSync && viewMode == "synced" && showSettings) {
-                LyricsTools(
-                    offsetSec = lyricOffsetSec,
-                    autoScroll = autoScroll,
-                    align = lyricAlign,
-                    onNudge = { vm.nudgeLyrics(it) },
-                    onAutoScroll = { vm.setAutoScroll(it) },
-                    onSmaller = { vm.setLyricsScale(lyricsScale - 0.1f) },
-                    onLarger = { vm.setLyricsScale(lyricsScale + 0.1f) },
-                    onAlign = { vm.setLyricAlign(it) },
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
-                )
-            }
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = if (quoting) 118.dp else 16.dp),
-            ) {
-                if (hasSync && viewMode == "synced") {
-                    itemsIndexed(song.synced, key = { k, _ -> "line-$k" }) { k, line ->
-                        val active = k == activeIndex && isCurrent
-                        val past = isCurrent && k < activeIndex
-                        val selectedLine = quoting && k in selected
-                        val nextTime = song.synced.getOrNull(k + 1)?.timeMs ?: durMs
-                        val span = (nextTime - line.timeMs).coerceAtLeast(1L)
-                        val progress = ((effPos - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
-                        val remaining = (((nextTime - effPos).coerceAtLeast(0L)) + 999L) / 1000L
-                        SyncedLineRow(
-                            line = line,
-                            active = active,
-                            past = past,
-                            mine = isCurrent,
-                            selected = selectedLine,
-                            quoting = quoting,
-                            align = lyricAlign,
-                            fontSize = lineSize,
-                            gapFill = 1f - progress,
-                            gapRemainSec = if (remaining > 0) remaining.toInt() else null,
-                            showGap = active,
-                            onClick = {
-                                if (quoting) {
-                                    if (line.text.isNotBlank()) {
-                                        if (k in selected) selected.remove(k) else selected.add(k)
-                                    }
+                                if (isCurrent && isBuffering) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(28.dp),
+                                        color = palette.onAccent,
+                                        strokeWidth = 2.5.dp,
+                                    )
                                 } else {
-                                    vm.playSongAt(
-                                        song.id,
-                                        album?.songIds ?: listOf(song.id),
-                                        line.timeMs,
+                                    Icon(
+                                        imageVector = if (isCurrent && isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                        contentDescription = if (isCurrent && isPlaying) "Pause" else "Lecture",
+                                        tint = palette.onAccent,
+                                        modifier = Modifier.size(if (wide) 42.dp else 38.dp),
                                     )
                                 }
-                            },
-                            onLongClick = if (quoting) null else ({
-                                if (line.text.isNotBlank()) {
-                                    quoting = true
-                                    if (k !in selected) selected.add(k)
+                            }
+                            RoundIconButton(
+                                icon = Icons.Filled.SkipNext,
+                                contentDescription = "Suivant",
+                                onClick = { vm.next() },
+                                tint = palette.fg,
+                                modifier = Modifier.size(54.dp),
+                                iconSize = 34.dp,
+                            )
+                            Box(contentAlignment = Alignment.BottomCenter) {
+                                RoundIconButton(
+                                    icon = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                                    contentDescription = "Répétition",
+                                    onClick = { vm.cycleRepeatMode() },
+                                    tint = if (repeatMode != Player.REPEAT_MODE_OFF) palette.accentText else palette.muted,
+                                    modifier = Modifier.size(46.dp),
+                                    iconSize = 22.dp,
+                                )
+                                if (repeatMode != Player.REPEAT_MODE_OFF) {
+                                    Box(Modifier.padding(bottom = 4.dp).size(4.dp).clip(CircleShape).background(palette.accent))
                                 }
-                            }),
-                        )
-                    }
-                } else {
-                    item(key = "plain") {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
-                            val align = lyricAlignment(lyricAlign)
-                            if (hasLyrics) {
-                                Text(
-                                    text = song.lyrics.trim(),
-                                    color = palette.fg,
-                                    fontSize = ((if (wide) 21f else 20f) * lyricsScale).sp,
-                                    lineHeight = ((if (wide) 21f else 20f) * lyricsScale * 1.65f).sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = align,
-                                    modifier = Modifier
-                                        .widthIn(max = 820.dp)
-                                        .fillMaxWidth()
-                                        .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
-                                )
-                            } else {
-                                Text(
-                                    text = "Instrumental · sans paroles",
-                                    color = palette.muted,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(16.dp),
-                                )
                             }
                         }
                     }
-                }
 
-                item(key = "footer") {
-                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)) {
-                        if (hasSync && viewMode == "synced" && song.lrcBy.isNotBlank()) {
-                            Text(
-                                text = "Synchronisation par ${song.lrcBy}.",
-                                color = palette.dim,
-                                fontSize = 12.sp,
+                    // ---- bottom action bar (Retro Music style) ---------------------
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PlayerAction(
+                            icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            label = "Favori",
+                            tint = if (isFavorite) palette.accent else palette.fg.copy(alpha = 0.8f),
+                            active = isFavorite,
+                            onClick = { vm.toggleFavorite(song.id) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        PlayerAction(
+                            icon = Icons.Filled.Lyrics,
+                            label = "Paroles",
+                            tint = palette.accentText,
+                            emphasized = true,
+                            onClick = { page = 1 },
+                            modifier = Modifier.weight(1f),
+                        )
+                        PlayerAction(
+                            icon = Icons.Filled.QueueMusic,
+                            label = "File",
+                            tint = palette.fg.copy(alpha = 0.8f),
+                            badge = queue.size,
+                            onClick = onOpenQueue,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PlayerAction(
+                            icon = Icons.Filled.PlaylistAdd,
+                            label = "Playlist",
+                            tint = palette.fg.copy(alpha = 0.8f),
+                            onClick = { onOpenPlaylistPicker(song.id) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        PlayerAction(
+                            icon = Icons.Filled.Share,
+                            label = "Partager",
+                            tint = palette.fg.copy(alpha = 0.8f),
+                            onClick = share,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            } else {
+                // ================= LYRICS PAGE =====================================
+                Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .height(56.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                setQuoting(false)
+                                page = 0
+                            },
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Retour au lecteur",
+                                tint = palette.fg,
+                                modifier = Modifier.size(24.dp),
                             )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "PAROLES",
+                                color = palette.muted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.4.sp,
+                            )
+                            Text(
+                                text = song.title,
+                                color = palette.fg,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { lyricsMenuOpen = true }, modifier = Modifier.size(44.dp)) {
+                                Icon(
+                                    imageVector = Icons.Filled.MoreVert,
+                                    contentDescription = "Plus d’options",
+                                    tint = palette.fg,
+                                    modifier = Modifier.size(23.dp),
+                                )
+                            }
+                            DropdownMenu(expanded = lyricsMenuOpen, onDismissRequest = { lyricsMenuOpen = false }, containerColor = palette.elev) {
+                                if (hasLyrics) {
+                                    SiteMenuItem("Copier les paroles", Icons.Filled.ContentCopy) {
+                                        lyricsMenuOpen = false
+                                        copyLyrics()
+                                    }
+                                    SiteMenuItem("Paroles (.txt)", Icons.Filled.Download) {
+                                        lyricsMenuOpen = false
+                                        saveTxt()
+                                    }
+                                }
+                                if (hasSync) {
+                                    SiteMenuItem("Paroles synchronisées (.lrc)", Icons.Filled.Download) {
+                                        lyricsMenuOpen = false
+                                        saveLrc()
+                                    }
+                                    SiteMenuItem("Citer des lignes", Icons.Filled.FormatQuote) {
+                                        lyricsMenuOpen = false
+                                        quoting = true
+                                    }
+                                }
+                                SiteMenuItem("Partager", Icons.Filled.Share) {
+                                    lyricsMenuOpen = false
+                                    share()
+                                }
+                                if (album != null && album.archive.isNotBlank()) {
+                                    SiteMenuItem("Internet Archive", Icons.Filled.OpenInNew) {
+                                        lyricsMenuOpen = false
+                                        openUrl(context, album.archive)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ---- tabs + lyric tools --------------------------------------
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (hasSync) {
+                            PillTab("Synchronisées", viewMode == "synced", { vm.setSyncedLyrics(true) })
+                            Spacer(Modifier.width(6.dp))
+                            PillTab("Texte", viewMode == "plain", { vm.setSyncedLyrics(false) })
+                            Spacer(Modifier.weight(1f))
+                            if (viewMode == "synced") {
+                                RoundIconButton(
+                                    icon = Icons.Filled.Tune,
+                                    contentDescription = "Réglages des paroles",
+                                    onClick = { showSettings = !showSettings },
+                                    active = showSettings,
+                                    modifier = Modifier.size(42.dp),
+                                    iconSize = 20.dp,
+                                )
+                                RoundIconButton(
+                                    icon = Icons.Filled.FormatQuote,
+                                    contentDescription = "Citer des lignes",
+                                    onClick = { setQuoting(!quoting) },
+                                    active = quoting,
+                                    modifier = Modifier.size(42.dp),
+                                    iconSize = 20.dp,
+                                )
+                                RoundIconButton(
+                                    icon = Icons.Filled.Fullscreen,
+                                    contentDescription = "Paroles en plein écran",
+                                    onClick = { fullscreen = true },
+                                    modifier = Modifier.size(42.dp),
+                                    iconSize = 20.dp,
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Paroles",
+                                color = palette.fg,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    if (hasSync && viewMode == "synced" && showSettings) {
+                        LyricsTools(
+                            offsetSec = lyricOffsetSec,
+                            autoScroll = autoScroll,
+                            align = lyricAlign,
+                            onNudge = { vm.nudgeLyrics(it) },
+                            onAutoScroll = { vm.setAutoScroll(it) },
+                            onSmaller = { vm.setLyricsScale(lyricsScale - 0.1f) },
+                            onLarger = { vm.setLyricsScale(lyricsScale + 0.1f) },
+                            onAlign = { vm.setLyricAlign(it) },
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                        )
+                    }
+
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = if (quoting) 120.dp else 32.dp),
+                    ) {
+                        if (hasSync && viewMode == "synced") {
+                            itemsIndexed(song.synced, key = { k, _ -> "line-$k" }) { k, line ->
+                                val active = k == activeIndex && isCurrent
+                                val past = isCurrent && k < activeIndex
+                                val selectedLine = quoting && k in selected
+                                val nextTime = song.synced.getOrNull(k + 1)?.timeMs ?: durMs
+                                val span = (nextTime - line.timeMs).coerceAtLeast(1L)
+                                val lineProgress = ((effPos - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
+                                val remaining = (((nextTime - effPos).coerceAtLeast(0L)) + 999L) / 1000L
+                                SyncedLineRow(
+                                    line = line,
+                                    active = active,
+                                    past = past,
+                                    mine = isCurrent,
+                                    selected = selectedLine,
+                                    quoting = quoting,
+                                    align = lyricAlign,
+                                    fontSize = lineSize,
+                                    gapFill = 1f - lineProgress,
+                                    gapRemainSec = if (remaining > 0) remaining.toInt() else null,
+                                    showGap = active,
+                                    onClick = {
+                                        if (quoting) {
+                                            if (line.text.isNotBlank()) {
+                                                if (k in selected) selected.remove(k) else selected.add(k)
+                                            }
+                                        } else {
+                                            vm.playSongAt(
+                                                song.id,
+                                                album?.songIds ?: listOf(song.id),
+                                                line.timeMs,
+                                            )
+                                        }
+                                    },
+                                    onLongClick = if (quoting) null else ({
+                                        if (line.text.isNotBlank()) {
+                                            quoting = true
+                                            if (k !in selected) selected.add(k)
+                                        }
+                                    }),
+                                )
+                            }
+                        } else {
+                            item(key = "plain") {
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
+                                    val align = lyricAlignment(lyricAlign)
+                                    if (hasLyrics) {
+                                        Text(
+                                            text = song.lyrics.trim(),
+                                            color = palette.fg,
+                                            fontSize = ((if (wide) 21f else 20f) * lyricsScale).sp,
+                                            lineHeight = ((if (wide) 21f else 20f) * lyricsScale * 1.65f).sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = align,
+                                            modifier = Modifier
+                                                .widthIn(max = 820.dp)
+                                                .fillMaxWidth()
+                                                .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "Instrumental · sans paroles",
+                                            color = palette.muted,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item(key = "footer") {
+                            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)) {
+                                if (hasSync && viewMode == "synced" && song.lrcBy.isNotBlank()) {
+                                    Text(
+                                        text = "Synchronisation par ${song.lrcBy}.",
+                                        color = palette.dim,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Quote selection bar floats above the lyrics.
-        if (quoting && hasSync && viewMode == "synced") {
+        // Quote selection bar floats above the lyrics page.
+        if (page == 1 && quoting && hasSync && viewMode == "synced") {
             val n = selected.size
             val selMsg = when (n) {
                 0 -> "Cliquez ou faites glisser sur une ou plusieurs lignes"
@@ -678,6 +855,7 @@ fun NowPlayingScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 10.dp)
                     .clip(RoundedCornerShape(14.dp))
@@ -759,6 +937,61 @@ fun NowPlayingScreen(
         } else {
             quoteOpen = false
         }
+    }
+}
+
+/** One labeled icon in the player's bottom action bar (Retro Music style). */
+@Composable
+private fun PlayerAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    emphasized: Boolean = false,
+    badge: Int = 0,
+) {
+    val p = LocalAppColors.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(contentAlignment = Alignment.TopEnd) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(23.dp),
+            )
+            if (badge > 0) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .clip(CircleShape)
+                        .background(p.accent)
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = if (badge > 99) "99+" else "$badge",
+                        color = p.onAccent,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            color = if (active || emphasized) p.accentText else p.muted,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1019,10 +1252,11 @@ private fun FullscreenLyrics(
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
+    val fsAnchorPx = with(LocalDensity.current) { 78.dp.roundToPx() }
     LaunchedEffect(activeIndex, autoScroll, isPlaying) {
         if (!isCurrent || !autoScroll || activeIndex < 0) return@LaunchedEffect
         val viewport = state.layoutInfo.viewportSize.height
-        state.animateScrollToItem(activeIndex, if (viewport > 0) -(viewport / 3) else 0)
+        state.animateScrollToItem(activeIndex, if (viewport > 0) -(viewport / 2) + fsAnchorPx else 0)
     }
 
     Dialog(
