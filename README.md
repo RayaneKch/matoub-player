@@ -51,7 +51,7 @@ No framework, no dependencies, no backend. A single Python script turns the lyri
 - **Home-screen shortcuts**: long-press the installed icon to jump straight to *Ma bibliothèque*, *Toutes les chansons*, or *Rechercher* (which opens with the search box focused).
 - **Install preview**: the manifest lists real mobile and desktop screenshots, shown by Chrome's install sheet.
 - **Offline service worker**: pages you've opened keep working without a connection; audio needs the network.
-- **Android app**: a Trusted Web Activity (TWA) wrapper can be built as a signed APK/AAB from GitHub Actions — see [Android app](#android-app-trusted-web-activity).
+- **Android app**: a native Kotlin/Compose/Media3 app lives in `android/` and is built as a signed APK/AAB by GitHub Actions — see [Android app](#android-app-native).
 - `sitemap.xml` with a real last-modified date per page (from the file's last commit), canonical URLs and structured data (JSON-LD) for every album and song: album and track lists, track durations, positions and breadcrumbs.
 - A themed **404 page** with a search box and every album, so a mistyped link still leads somewhere.
 - **About & stats** page with counts, songs per year and how to send corrections.
@@ -71,18 +71,20 @@ track-order.json ┘
 
 ```
 .
-├── build.py                # static site generator (standard library only)
-├── web/                    # site.js, style.css, icons, install screenshots
-├── twa-manifest.json       # Android Trusted Web Activity (Bubblewrap) config
-├── plain lyrics/           # <year> - <album>/[<volume>/]<song>.txt
-├── synced lyrics/          # <year> - <album>/[<volume>/]<song>.lrc
-├── audio.json              # stream URLs and cover images
-├── audio-manual.json       # hand-written overrides, same format
-├── track-order.json        # song order within each album
-└── .github/workflows/      # pages.yml (deploy) · android.yml (APK/AAB)
+??? build.py                # static site generator (standard library only)
+??? web/                    # site.js, style.css, icons, install screenshots
+??? android/                # native Android app (Kotlin, Compose, Media3)
+??? scripts/
+?   ??? gen_android_data.py # bundles albums, lyrics and audio URLs into library.json
+??? plain lyrics/           # <year> - <album>/[<volume>/]<song>.txt
+??? synced lyrics/          # <year> - <album>/[<volume>/]<song>.lrc
+??? audio.json              # stream URLs and cover images
+??? audio-manual.json       # hand-written overrides, same format
+??? track-order.json        # song order within each album
+??? .github/workflows/      # pages.yml (deploy) ? android.yml (APK/AAB)
 ```
 
-Both lyric folders mirror each other, so a song has a `.txt` and a `.lrc` with the same name. Albums are named `<year> - <title>`; albums released in two parts use `Vol1 - …` / `Vol2 - …` subfolders. Files are UTF-8, since titles and lyrics use Kabyle Latin letters.
+Both lyric folders mirror each other, so a song has a `.txt` and a `.lrc` with the same name. Albums are named `<year> - <title>`; albums released in two parts use `Vol1 - ?` / `Vol2 - ?` subfolders. Files are UTF-8, since titles and lyrics use Kabyle Latin letters.
 
 A track with no lyrics (an instrumental) has no `.txt` and no `.lrc`; it is listed in `audio.json` under `instrumentals` and still appears on its album and plays.
 
@@ -94,17 +96,39 @@ A track with no lyrics (an instrumental) has no `.txt` and no `.lrc`; it is list
 | `audio-manual.json` | Same shape; wins over `audio.json` |
 | `track-order.json` | `{"<album>/<song>": <track number>}` |
 
-## Android app (Trusted Web Activity)
+## Android app (native)
 
-An optional native wrapper, built with [Bubblewrap](https://github.com/GoogleChromeLabs/bubblewrap), packages the live site as a full-screen Trusted Web Activity (TWA): package `io.github.rayanekch.matoub`, launcher name **Matoub**, version name from `appVersion` in `twa-manifest.json`, and the same shortcuts, icons and splash screen. Android 7.0+ (minSdk 24).
+The Android app in `android/` is native Kotlin with Jetpack Compose (Material 3) and Media3/ExoPlayer. It is not a browser wrapper: no URL bar, no WebView, and no asset links file to publish. Package `io.github.rayanekch.matoub`, minSdk 24 (Android 7.0+), compile/target SDK 36.
 
-For most people, installing the PWA from Chrome is enough and needs no build. To produce an APK/AAB:
+`scripts/gen_android_data.py` bundles the discography into `android/app/src/main/assets/library.json` from the same sources as the website: 28 albums, 224 songs, cover URLs, audio stream URLs and 223 synced lyric sets. Browsing, search and lyrics work offline; audio streams from archive.org, so playback needs a network connection.
 
-1. **Create a signing keystore** (once; keep it and its passwords safe — Android requires the same key for every update):
+### App features
+
+- **Home**: a 2-column album grid sortable by year, title or track count; all songs; favorites; and instant search across titles, albums and lyrics (Kabyle-friendly: `gh` ? ?, `3` ? ?, underdots ignored).
+- **Album pages**: cover, year, track count, total length, track list and play/shuffle buttons.
+- **Player**: seek bar, previous/next, shuffle, repeat (off / all / one), play next, add to queue, queue sheet, sleep timer (15/30/45/60 minutes or end of track) and background playback with a media notification plus lock-screen and headset controls.
+- **Synced lyrics**: the current line is highlighted and auto-scrolled, tap any line to jump to that moment, an interlude bar counts down long gaps, plus plain-lyrics mode, text size controls and an instrumental fallback.
+- **Memory**: favorites, recently played, queue, shuffle/repeat mode and the last track and position are saved locally so the app reopens where it left off.
+
+### Build locally
+
+Requirements: JDK 17, Android SDK platform 36 and build-tools 36.1.0 (`ANDROID_HOME` or `ANDROID_SDK_ROOT` set).
+
+```bash
+python scripts/gen_android_data.py
+cd android
+./gradlew assembleDebug
+```
+
+The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. The app uses the same package name as the earlier browser wrapper; uninstall that old build before installing a debug APK (different signing key).
+
+### Release builds from GitHub Actions
+
+1. **Create a signing keystore** once and keep it safe ? Android requires the same key for every update:
    ```bash
    keytool -genkeypair -v -keystore android.keystore -alias android -keyalg RSA -keysize 2048 -validity 10000
    ```
-2. **Add repository secrets** (Settings → Secrets and variables → Actions):
+2. **Add repository secrets** (Settings ? Secrets and variables ? Actions):
 
    | Secret | Value |
    | --- | --- |
@@ -113,16 +137,19 @@ For most people, installing the PWA from Chrome is enough and needs no build. To
    | `ANDROID_KEY_PASSWORD` | key password |
    | `ANDROID_KEY_ALIAS` | key alias (optional, defaults to `android`) |
 
-   The keystore itself is never committed (`.gitignore` excludes `*.keystore` and `*.jks`).
-3. **Run the Build Android app workflow** (`.github/workflows/android.yml`) from the Actions tab, or push a tag such as `v1.0.0`. It checks that the live site is deployed, generates the project with `bubblewrap update`, builds and signs `app-release-signed.apk` and `app-release-bundle.aab`, and uploads them with an `assetlinks.json` file as the **android-release** artifact. The build number (`github.run_number`) is used as the Android `versionCode`.
+   The keystore is never committed (`.gitignore` excludes `*.keystore` and `*.jks`, plus Gradle build output).
+3. **Run the Build Android app workflow** (`.github/workflows/android.yml`) from the Actions tab, or push a tag such as `v1.0.0`. It regenerates `library.json`, builds the signed APK and AAB (version name from the tag or `1.0.0`), verifies the APK signature with `apksigner`, prints the signing certificate SHA-256 fingerprint, and uploads `matoub-lounes-<version>.apk` and `.aab` as the **android-release** artifact. The Android `versionCode` is `100 + github.run_number`, so every build is higher than the last.
 
-### One-time: Digital Asset Links
+For a local signed release build, pass the keystore path and passwords as environment variables:
 
-For the app to open without Chrome's address bar, the site origin must serve `https://rayanekch.github.io/.well-known/assetlinks.json` containing the app's package name and the signing certificate's SHA-256 fingerprint. The workflow prints the fingerprint in its summary and puts the ready file inside the **android-release** artifact.
+```bash
+cd android
+MATOUB_KEYSTORE="/absolute/path/android.keystore" \
+ANDROID_KEYSTORE_PASSWORD="?" ANDROID_KEY_PASSWORD="?" ANDROID_KEY_ALIAS="android" \
+./gradlew assembleRelease bundleRelease -PappVersion=1.0.0 -PappVersionCode=101
+```
 
-Because the origin root of a GitHub Pages *user* site can't be written by this project repository, copy that `assetlinks.json` into the `.well-known/` folder of the `RayaneKch.github.io` repository (or serve it from the root of a custom domain). Until it is published, the app still works, but Chrome falls back to showing the address bar. If you distribute through Google Play with Play App Signing, the APK installed from Play is signed by Google's app signing key, so add that certificate's SHA-256 fingerprint from Play Console → App integrity to `sha256_cert_fingerprints` as well (the generated file only has the upload key's fingerprint).
-
-If the site moves to its own domain, commit the same file as `web/.well-known/assetlinks.json`: `build.py` copies `web/.well-known/` into the built site.
+If you publish the AAB through Google Play with Play App Signing, Play re-signs the app with Google's app signing key; keep using the same upload keystore for updates and download/install APKs from Play rather than sideloading the CI APK over a Play install.
 
 ## Contributing
 
