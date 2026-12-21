@@ -7,6 +7,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import io.github.rayanekch.matoub.play.PlayerViewModel
 import io.github.rayanekch.matoub.ui.MatoubTheme
 import io.github.rayanekch.matoub.ui.MatoubApp
@@ -21,7 +23,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.BLACK),
         )
         setContent {
-            MatoubTheme {
+            val themeId by viewModel.theme.collectAsState()
+            MatoubTheme(themeId) {
                 MatoubApp(viewModel)
             }
         }

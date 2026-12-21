@@ -1,15 +1,21 @@
 package io.github.rayanekch.matoub.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,46 +25,51 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FormatAlignCenter
+import androidx.compose.material.icons.filled.FormatAlignLeft
+import androidx.compose.material.icons.filled.FormatAlignRight
+import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,673 +77,1178 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.rayanekch.matoub.data.Album
+import io.github.rayanekch.matoub.data.Exports
 import io.github.rayanekch.matoub.data.Library
+import io.github.rayanekch.matoub.data.LyricLine
 import io.github.rayanekch.matoub.data.Song
 import io.github.rayanekch.matoub.play.PlayerViewModel
+import java.util.Locale
+import androidx.media3.common.Player
 
-@OptIn(ExperimentalMaterial3Api::class)
+private fun fmtOffset(sec: Float): String =
+    (if (sec > 0f) "+" else "") + String.format(Locale.US, "%.2f", sec) + "s"
+
+private fun lyricAlignment(align: String): TextAlign = when (align) {
+    "center" -> TextAlign.Center
+    "right" -> TextAlign.End
+    else -> TextAlign.Start
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NowPlayingScreen(
     vm: PlayerViewModel,
+    library: Library,
+    songId: Int,
     onBack: () -> Unit,
     onOpenAlbum: (Int) -> Unit,
+    onOpenPlaylistPicker: (Int) -> Unit,
+    onOpenQueue: () -> Unit,
+    onSaveFile: (SaveFile) -> Unit,
+    onToast: (String) -> Unit,
 ) {
-    val library = vm.library.collectAsState().value ?: return
-    val songId by vm.currentSongId.collectAsState()
+    val song = library.songById[songId] ?: return
+    val album = library.albumById[song.albumId]
+    val palette = LocalAppColors.current
+    val context = LocalContext.current
+
+    val currentSongId by vm.currentSongId.collectAsState()
     val isPlaying by vm.isPlaying.collectAsState()
     val isBuffering by vm.isBuffering.collectAsState()
     val positionMs by vm.positionMs.collectAsState()
     val durationMs by vm.durationMs.collectAsState()
+    val favorites by vm.favorites.collectAsState()
     val shuffle by vm.shuffle.collectAsState()
     val repeatMode by vm.repeatMode.collectAsState()
-    val favorites by vm.favorites.collectAsState()
     val queue by vm.queue.collectAsState()
-    val sleepLabel by vm.sleepLabel.collectAsState()
-    val sleepRemaining by vm.sleepRemainingMs.collectAsState()
-    val sleepAtEnd by vm.sleepAtTrackEnd.collectAsState()
+    val syncedPref by vm.syncedLyrics.collectAsState()
+    val lyricsScale by vm.lyricsScale.collectAsState()
+    val lyricAlign by vm.lyricAlign.collectAsState()
+    val lyricOffsetSec by vm.lyricOffsetSec.collectAsState()
+    val autoScroll by vm.autoScroll.collectAsState()
 
-    var syncedMode by rememberSaveable { mutableStateOf(vm.syncedLyrics) }
-    var lyricsScale by rememberSaveable { mutableFloatStateOf(vm.lyricsScale) }
-    var showQueue by remember { mutableStateOf(false) }
-    var showTimer by remember { mutableStateOf(false) }
-    var dragging by remember { mutableStateOf<Float?>(null) }
+    val isCurrent = currentSongId == song.id
+    val hasSync = song.synced.isNotEmpty()
+    val hasLyrics = song.hasLyrics
+    val isFavorite = song.id in favorites
+    val viewMode = if (hasSync && syncedPref) "synced" else "plain"
+    val slug = Exports.slugNameFor(song.slug.ifBlank { song.title })
+    val albumTitle = album?.title ?: ""
+    val albumYear = album?.year ?: 0
 
-    val song = songId?.let { library.songById[it] }
-    val album = song?.let { library.albumById[it.albumId] }
+    var quoting by remember(songId) { mutableStateOf(false) }
+    val selected = remember(songId) { mutableStateListOf<Int>() }
+    var quoteOpen by remember(songId) { mutableStateOf(false) }
+    var fullscreen by remember(songId) { mutableStateOf(false) }
+    var showSettings by rememberSaveable(songId) { mutableStateOf(false) }
+    var menuOpen by remember(songId) { mutableStateOf(false) }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Ink),
-    ) {
-        val coverSize = minOf(maxWidth * 0.56f, maxHeight * 0.27f, 232.dp)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-        ) {
+    val setQuoting: (Boolean) -> Unit = { on ->
+        quoting = on
+        if (!on) selected.clear()
+    }
+
+    val durMs = if (isCurrent && durationMs > 0) durationMs else song.durationSec * 1000L
+    val effPos = positionMs + (lyricOffsetSec * 1000).toLong()
+    val activeIndex: Int = if (!isCurrent || !hasSync) -1 else {
+        if (viewMode == "synced" || fullscreen) {
+            song.synced.indexOfLast { it.timeMs <= effPos }
+        } else -1
+    }
+    val shownPos = if (isCurrent) positionMs else 0L
+    val shownDur = if (isCurrent && durationMs > 0) durationMs else song.durationSec * 1000L
+    val progress = if (shownDur > 0) (shownPos.toFloat() / shownDur.toFloat()).coerceIn(0f, 1f) else 0f
+
+    val playSong = {
+        if (isCurrent) vm.togglePlayPause()
+        else vm.playSong(song.id, album?.songIds ?: listOf(song.id))
+    }
+
+    val share = {
+        val t = if (isCurrent && positionMs > 2000) positionMs / 1000 else 0
+        val url = Exports.siteUrl(song) + (if (t > 0) "?t=$t" else "")
+        val title = song.title + (if (albumTitle.isNotBlank()) " · $albumTitle" else "")
+        shareUrl(context, "Partager la chanson", url, title)
+    }
+
+    val copyLyrics = {
+        val body = Exports.plainLyrics(song)
+        val text = buildString {
+            append(song.title)
+            if (albumTitle.isNotBlank()) append(" · ").append(albumTitle)
+            if (albumYear > 0) append(" · ").append(albumYear)
+            append("\n\n").append(body)
+        }
+        copyToClipboard(context, "Paroles de ${song.title}", text)
+        onToast("Paroles copiées.")
+    }
+
+    val saveTxt = {
+        onSaveFile(
+            SaveFile(
+                filename = "$slug.txt",
+                mime = "text/plain",
+                bytes = Exports.lyricsTextFor(song, album).toByteArray(Charsets.UTF_8),
+                successMessage = "Paroles enregistrées ($slug.txt).",
+            ),
+        )
+    }
+
+    val saveLrc = {
+        onSaveFile(
+            SaveFile(
+                filename = "$slug.lrc",
+                mime = "text/plain",
+                bytes = Exports.lrc(song, album).toByteArray(Charsets.UTF_8),
+                successMessage = "Paroles synchronisées enregistrées ($slug.lrc).",
+            ),
+        )
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(palette.bg)) {
+        val wide = maxWidth >= 700.dp
+        val coverSize = minOf(
+            maxWidth - if (wide) 260.dp else 84.dp,
+            maxHeight * (if (maxHeight < 700.dp) 0.24f else 0.33f),
+        ).coerceAtLeast(132.dp)
+        val lineSize: TextUnit = ((if (wide) 26f else 20f) * lyricsScale).sp
+        val listState = rememberLazyListState()
+
+        // Auto-scroll keeps the active line around a third from the top.
+        LaunchedEffect(activeIndex, autoScroll, isPlaying, viewMode, showSettings, quoting) {
+            if (!isCurrent || !isPlaying || !autoScroll) return@LaunchedEffect
+            if (viewMode != "synced" || activeIndex < 0 || fullscreen) return@LaunchedEffect
+            val viewport = listState.layoutInfo.viewportSize.height
+            val offset = if (viewport > 0) -(viewport / 3) else 0
+            listState.animateScrollToItem(activeIndex, offset)
+        }
+
+        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+            // ---- player top bar -------------------------------------------------
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 4.dp, end = 4.dp, top = 2.dp),
+                    .statusBarsPadding()
+                    .height(56.dp)
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
                     Icon(
                         imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = "Réduire",
-                        tint = Color.White,
-                        modifier = Modifier.size(30.dp),
+                        contentDescription = "Réduire le lecteur",
+                        tint = palette.fg,
+                        modifier = Modifier.size(28.dp),
                     )
                 }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "EN LECTURE",
-                        color = Accent,
+                        color = palette.muted,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.4.sp,
                     )
                     Text(
-                        text = album?.title ?: "",
-                        color = TextMuted,
+                        text = albumTitle.ifBlank { "Matoub Lounès" },
+                        color = palette.fg,
                         fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = { showTimer = true }) {
-                    Icon(
-                        imageVector = Icons.Filled.Timer,
-                        contentDescription = "Minuteur de sommeil",
-                        tint = if (sleepLabel != null) Accent else Color.White,
-                        modifier = Modifier.size(23.dp),
-                    )
-                }
-                IconButton(onClick = { showQueue = true }) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = "File de lecture",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-
-            if (song == null || album == null) {
-                EmptyState(
-                    title = "Aucune lecture en cours",
-                    subtitle = "Choisissez un titre dans la discographie pour commencer.",
-                )
-                return@Column
-            }
-
-            Spacer(Modifier.height(8.dp))
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Cover(
-                    url = album.cover,
-                    modifier = Modifier.size(coverSize),
-                    cornerRadius = 14.dp,
-                    contentDescription = "Pochette de ${album.title}",
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 24.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = song.title,
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = buildString {
-                            append(album.title)
-                            append(" · ")
-                            append(album.year)
-                            if (song.volume.isNotBlank()) {
-                                append(" · ")
-                                append(song.volume)
-                            }
-                        },
-                        color = TextMuted,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { onOpenAlbum(album.id) },
-                    )
-                }
-                IconButton(onClick = { vm.toggleFavorite(song.id) }) {
-                    Icon(
-                        imageVector = if (song.id in favorites) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = if (song.id in favorites) "Retirer des favoris" else "Ajouter aux favoris",
-                        tint = if (song.id in favorites) Accent else Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-
-            val durationForSlider = durationMs.coerceAtLeast(1L)
-            val dragValue = dragging
-            val fraction = ((dragValue?.let { it * durationForSlider } ?: positionMs.toFloat()) / durationForSlider)
-                .coerceIn(0f, 1f)
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Slider(
-                    value = fraction,
-                    onValueChange = { dragging = it },
-                    onValueChangeFinished = {
-                        val target = dragging
-                        if (target != null && durationMs > 0) vm.seekTo((target.coerceIn(0f, 1f) * durationMs).toLong())
-                        dragging = null
-                    },
-                    colors = SliderDefaults.colors(
-                        thumbColor = Accent,
-                        activeTrackColor = Accent,
-                        inactiveTrackColor = Color(0xFF3A3A3A),
-                    ),
-                )
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = fmtTime(if (dragValue != null) (dragValue * durationMs).toLong() else positionMs),
-                        color = TextMuted,
-                        fontSize = 11.sp,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = fmtTime(durationMs),
-                        color = TextMuted,
-                        fontSize = 11.sp,
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                IconButton(onClick = { vm.toggleShuffle() }) {
-                    Icon(
-                        imageVector = Icons.Filled.Shuffle,
-                        contentDescription = if (shuffle) "Désactiver l'aléatoire" else "Activer l'aléatoire",
-                        tint = if (shuffle) Accent else Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(23.dp),
-                    )
-                }
-                IconButton(onClick = { vm.previous() }, modifier = Modifier.size(52.dp)) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipPrevious,
-                        contentDescription = "Titre précédent",
-                        tint = Color.White,
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(Accent)
-                        .clickable { vm.togglePlayPause() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (isBuffering) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(28.dp),
-                            color = Color.Black,
-                            strokeWidth = 2.5.dp,
-                        )
-                    } else {
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(44.dp)) {
                         Icon(
-                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Lecture",
-                            tint = Color.Black,
-                            modifier = Modifier.size(38.dp),
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "Plus d’options",
+                            tint = palette.fg,
+                            modifier = Modifier.size(23.dp),
                         )
                     }
-                }
-                IconButton(onClick = { vm.next() }, modifier = Modifier.size(52.dp)) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipNext,
-                        contentDescription = "Titre suivant",
-                        tint = Color.White,
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-                IconButton(onClick = { vm.cycleRepeatMode() }) {
-                    Icon(
-                        imageVector = if (repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                        contentDescription = when (repeatMode) {
-                            androidx.media3.common.Player.REPEAT_MODE_ALL -> "Répéter la file"
-                            androidx.media3.common.Player.REPEAT_MODE_ONE -> "Répéter le titre"
-                            else -> "Répétition désactivée"
-                        },
-                        tint = if (repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF) Accent else Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(23.dp),
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 8.dp, top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Paroles",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.weight(1f))
-                if (!song.instrumental && song.lyricLines.isNotEmpty()) {
-                    if (song.synced.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(SurfaceRaised)
-                                .clickable {
-                                    syncedMode = !syncedMode
-                                    vm.syncedLyrics = syncedMode
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            Text(
-                                text = if (syncedMode) "Synchro" else "Texte",
-                                color = Accent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = palette.elev) {
+                        SiteMenuItem("File d’attente", Icons.Filled.QueueMusic) {
+                            menuOpen = false
+                            onOpenQueue()
                         }
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    IconButton(
-                        onClick = {
-                            lyricsScale = (lyricsScale - 0.1f).coerceIn(0.85f, 1.35f)
-                            vm.lyricsScale = lyricsScale
-                        },
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Text("A−", color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                    IconButton(
-                        onClick = {
-                            lyricsScale = (lyricsScale + 0.1f).coerceIn(0.85f, 1.35f)
-                            vm.lyricsScale = lyricsScale
-                        },
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Text("A+", color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        SiteMenuItem("Ajouter à une playlist", Icons.Filled.PlaylistAdd) {
+                            menuOpen = false
+                            onOpenPlaylistPicker(song.id)
+                        }
+                        SiteMenuItem("Partager", Icons.Filled.Share) {
+                            menuOpen = false
+                            share()
+                        }
+                        if (hasLyrics) {
+                            SiteMenuItem("Copier les paroles", Icons.Filled.ContentCopy) {
+                                menuOpen = false
+                                copyLyrics()
+                            }
+                            SiteMenuItem("Paroles (.txt)", Icons.Filled.Download) {
+                                menuOpen = false
+                                saveTxt()
+                            }
+                        }
+                        if (hasSync) {
+                            SiteMenuItem("Paroles synchronisées (.lrc)", Icons.Filled.Download) {
+                                menuOpen = false
+                                saveLrc()
+                            }
+                        }
+                        if (album != null && album.archive.isNotBlank()) {
+                            SiteMenuItem("Internet Archive", Icons.Filled.OpenInNew) {
+                                menuOpen = false
+                                openUrl(context, album.archive)
+                            }
+                        }
                     }
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                when {
-                    song.instrumental || song.lyricLines.isEmpty() -> {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.MusicNote,
-                                contentDescription = null,
-                                tint = Accent,
-                                modifier = Modifier.size(36.dp),
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = if (song.instrumental) "Instrumental" else "Paroles indisponibles",
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = if (song.instrumental) "Pas de paroles pour ce titre." else "Ce titre n'a pas encore de paroles.",
-                                color = TextMuted,
-                                fontSize = 12.sp,
-                            )
-                        }
-                    }
-                    syncedMode && song.synced.isNotEmpty() -> {
-                        SyncedLyrics(
-                            song = song,
-                            positionMs = positionMs,
-                            scale = lyricsScale,
-                            onSeek = { vm.seekTo(it) },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    else -> {
-                        PlainLyrics(
-                            song = song,
-                            scale = lyricsScale,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    if (showQueue) {
-        ModalBottomSheet(
-            onDismissRequest = { showQueue = false },
-            containerColor = SurfaceRaised,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            QueueSheet(
-                library = library,
-                queue = queue,
-                currentSongId = songId,
-                onJump = { index ->
-                    vm.jumpToQueue(index)
-                    showQueue = false
-                },
-                onRemove = { index -> vm.removeFromQueue(index) },
-            )
-        }
-    }
-
-    if (showTimer) {
-        AlertDialog(
-            onDismissRequest = { showTimer = false },
-            containerColor = SurfaceRaised,
-            title = {
-                Text("Minuteur de sommeil", color = Color.White, fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Column {
-                    val activeLabel = sleepLabel
-                    Text(
-                        text = when {
-                            activeLabel == null -> "Arrêter la lecture automatiquement."
-                            sleepAtEnd -> "Actif : fin du morceau en cours."
-                            else -> "Actif : $activeLabel (${fmtTime(sleepRemaining)} restantes)."
-                        },
-                        color = TextMuted,
-                        fontSize = 13.sp,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    listOf(15, 30, 45, 60).forEach { minutes ->
-                        TimerOption("$minutes minutes") {
-                            vm.setSleepTimer(minutes)
-                            showTimer = false
-                        }
-                    }
-                    TimerOption("Fin du morceau") {
-                        vm.setSleepAtTrackEnd()
-                        showTimer = false
-                    }
-                    if (activeLabel != null) {
-                        TimerOption("Désactiver le minuteur", accent = true) {
-                            vm.cancelSleepTimer()
-                            showTimer = false
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showTimer = false }) {
-                    Text("Fermer", color = Accent)
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun TimerOption(label: String, accent: Boolean = false, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Timer,
-            contentDescription = null,
-            tint = if (accent) Accent else TextMuted,
-            modifier = Modifier.size(17.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = label,
-            color = if (accent) Accent else Color.White,
-            fontSize = 15.sp,
-        )
-    }
-}
-
-@Composable
-private fun SyncedLyrics(
-    song: Song,
-    positionMs: Long,
-    scale: Float,
-    onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val lines = song.synced
-    val currentIndex = remember(song.id, positionMs) {
-        var idx = -1
-        for (i in lines.indices) {
-            if (lines[i].timeMs <= positionMs) idx = i else break
-        }
-        idx
-    }
-    val listState = remember(song.id) { LazyListState() }
-    LaunchedEffect(currentIndex, song.id) {
-        if (currentIndex >= 0) {
-            listState.animateScrollToItem((currentIndex - 2).coerceAtLeast(0))
-        } else {
-            listState.scrollToItem(0)
-        }
-    }
-    LazyColumn(
-        state = listState,
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        itemsIndexed(lines, key = { idx, line -> "$idx-${line.timeMs}" }) { i, line ->
-            val active = i == currentIndex
+            // ---- bespoke player --------------------------------------------------
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (wide) 40.dp else 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
-                    text = line.text.ifBlank { "♪" },
-                    color = if (active) Accent else Color.White.copy(alpha = 0.62f),
-                    fontSize = (if (active) 20.sp else 16.sp) * scale,
-                    lineHeight = (if (active) 26.sp else 22.sp) * scale,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    textAlign = TextAlign.Center,
+                Spacer(Modifier.height(if (wide) 14.dp else 6.dp))
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onSeek(line.timeMs) }
-                        .padding(horizontal = 6.dp, vertical = 7.dp),
-                )
-                val next = lines.getOrNull(i + 1)
-                if (active && next != null && next.timeMs - line.timeMs >= 8000L) {
-                    val gap = next.timeMs - line.timeMs
-                    val elapsed = (positionMs - line.timeMs).coerceIn(0L, gap)
-                    val fraction = if (gap > 0) elapsed.toFloat() / gap.toFloat() else 0f
-                    val remaining = ((gap - elapsed) / 1000L).coerceAtLeast(0L)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0xFF2E2E2E)),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                                    .fillMaxHeight()
-                                    .background(Accent.copy(alpha = 0.8f)),
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(text = "${remaining}s", color = TextMuted, fontSize = 11.sp)
-                    }
+                        .size(coverSize)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(palette.elev)
+                        .then(
+                            if (album != null) {
+                                Modifier.clickable(role = Role.Button) { onOpenAlbum(album.id) }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                ) {
+                    Cover(
+                        url = album?.cover,
+                        modifier = Modifier.fillMaxSize(),
+                        cornerRadius = 18.dp,
+                        contentDescription = if (album != null) "Pochette de l’album ${album.title}" else null,
+                        glyphSize = 52.sp,
+                    )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PlainLyrics(song: Song, scale: Float, modifier: Modifier = Modifier) {
-    val scroll = remember(song.id) { androidx.compose.foundation.ScrollState(0) }
-    Column(
-        modifier = modifier
-            .verticalScroll(scroll)
-            .padding(horizontal = 26.dp, vertical = 12.dp),
-    ) {
-        Text(
-            text = song.lyrics.trim(),
-            color = Color.White.copy(alpha = 0.86f),
-            fontSize = 16.sp * scale,
-            lineHeight = 25.sp * scale,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-@Composable
-private fun QueueSheet(
-    library: Library,
-    queue: List<Int>,
-    currentSongId: Int?,
-    onJump: (Int) -> Unit,
-    onRemove: (Int) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(bottom = 8.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "File de lecture",
-                color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = songCountLabel(queue.size),
-                color = TextMuted,
-                fontSize = 12.sp,
-            )
-        }
-        if (queue.isEmpty()) {
-            Text(
-                text = "La file est vide.",
-                color = TextMuted,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(20.dp),
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp),
-                contentPadding = PaddingValues(bottom = 8.dp),
-            ) {
-                itemsIndexed(queue, key = { idx, id -> "$idx-$id" }) { index, id ->
-                    val song = library.songById[id] ?: return@itemsIndexed
-                    val album = library.albumById[song.albumId]
-                    val current = id == currentSongId
-                    Row(
+                Spacer(Modifier.height(if (wide) 20.dp else 13.dp))
+                Text(
+                    text = song.title,
+                    color = palette.fg,
+                    fontSize = if (wide) 30.sp else 22.sp,
+                    lineHeight = if (wide) 34.sp else 26.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-0.5).sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                val metaLine = buildList {
+                    add("Matoub Lounès")
+                    if (albumTitle.isNotBlank()) add(albumTitle)
+                    if (albumYear > 0) add(albumYear.toString())
+                }.joinToString(" · ")
+                Text(
+                    text = metaLine,
+                    color = palette.muted,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(if (wide) 16.dp else 8.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = fmtTime(shownPos),
+                        color = palette.muted,
+                        fontSize = 11.sp,
+                        modifier = Modifier.width(42.dp),
+                    )
+                    SiteSlider(
+                        value = progress,
+                        onValueChange = { fraction ->
+                            if (isCurrent && durMs > 0) vm.seekTo((fraction * durMs).toLong())
+                        },
+                        enabled = isCurrent && durMs > 0,
+                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                    )
+                    Text(
+                        text = fmtTime(shownDur),
+                        color = palette.muted,
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.width(42.dp),
+                    )
+                }
+                Spacer(Modifier.height(if (wide) 8.dp else 2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    RoundIconButton(
+                        icon = Icons.Filled.Shuffle,
+                        contentDescription = "Aléatoire",
+                        onClick = { vm.toggleShuffle() },
+                        active = shuffle,
+                        tint = if (shuffle) palette.accentText else palette.muted,
+                        modifier = Modifier.size(46.dp),
+                        iconSize = 20.dp,
+                    )
+                    Spacer(Modifier.width(if (wide) 24.dp else 12.dp))
+                    RoundIconButton(
+                        icon = Icons.Filled.SkipPrevious,
+                        contentDescription = "Précédent",
+                        onClick = { vm.previous() },
+                        tint = palette.fg,
+                        modifier = Modifier.size(56.dp),
+                        iconSize = 32.dp,
+                    )
+                    Spacer(Modifier.width(if (wide) 18.dp else 8.dp))
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onJump(index) }
-                            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .size(if (wide) 76.dp else 66.dp)
+                            .clip(CircleShape)
+                            .background(palette.fg)
+                            .clickable(role = Role.Button, onClick = playSong),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Cover(url = album?.cover, modifier = Modifier.size(42.dp), cornerRadius = 6.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = song.title,
-                                color = if (current) Accent else Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = album?.title ?: "",
-                                color = TextMuted,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (current) {
-                            Text(
-                                text = "En cours",
-                                color = Accent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp),
+                        if (isCurrent && isBuffering) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(26.dp),
+                                color = palette.bg,
+                                strokeWidth = 2.5.dp,
                             )
                         } else {
-                            IconButton(onClick = { onRemove(index) }, modifier = Modifier.size(34.dp)) {
-                                Icon(
-                                    imageVector = Icons.Filled.Close,
-                                    contentDescription = "Retirer de la file",
-                                    tint = TextMuted,
-                                    modifier = Modifier.size(18.dp),
+                            Icon(
+                                imageVector = if (isCurrent && isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (isCurrent && isPlaying) "Pause" else "Lecture",
+                                tint = palette.bg,
+                                modifier = Modifier.size(if (wide) 38.dp else 34.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(if (wide) 18.dp else 8.dp))
+                    RoundIconButton(
+                        icon = Icons.Filled.SkipNext,
+                        contentDescription = "Suivant",
+                        onClick = { vm.next() },
+                        tint = palette.fg,
+                        modifier = Modifier.size(56.dp),
+                        iconSize = 32.dp,
+                    )
+                    Spacer(Modifier.width(if (wide) 24.dp else 12.dp))
+                    RoundIconButton(
+                        icon = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                        contentDescription = "Répétition",
+                        onClick = { vm.cycleRepeatMode() },
+                        active = repeatMode != Player.REPEAT_MODE_OFF,
+                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) palette.accentText else palette.muted,
+                        modifier = Modifier.size(46.dp),
+                        iconSize = 20.dp,
+                    )
+                }
+                Spacer(Modifier.height(if (wide) 6.dp else 0.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    RoundIconButton(
+                        icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = if (isFavorite) "Retirer des favoris" else "Ajouter aux favoris",
+                        onClick = { vm.toggleFavorite(song.id) },
+                        active = isFavorite,
+                        tint = if (isFavorite) palette.accent else palette.muted,
+                        modifier = Modifier.size(46.dp),
+                        iconSize = 22.dp,
+                    )
+                    RoundIconButton(
+                        icon = Icons.Filled.PlaylistAdd,
+                        contentDescription = "Ajouter à une playlist",
+                        onClick = { onOpenPlaylistPicker(song.id) },
+                        modifier = Modifier.size(46.dp),
+                        iconSize = 22.dp,
+                    )
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        RoundIconButton(
+                            icon = Icons.Filled.QueueMusic,
+                            contentDescription = "File d’attente",
+                            onClick = onOpenQueue,
+                            modifier = Modifier.size(46.dp),
+                            iconSize = 22.dp,
+                        )
+                        if (queue.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 4.dp, end = 4.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.accent)
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                            ) {
+                                Text("${queue.size}", color = palette.onAccent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    RoundIconButton(
+                        icon = Icons.Filled.Share,
+                        contentDescription = "Partager",
+                        onClick = share,
+                        modifier = Modifier.size(46.dp),
+                        iconSize = 22.dp,
+                    )
+                }
+            }
+
+            // ---- lyrics panel ----------------------------------------------------
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Paroles", color = palette.fg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                if (hasSync) {
+                    PillTab("Synchronisées", viewMode == "synced", { vm.setSyncedLyrics(true) })
+                    Spacer(Modifier.width(6.dp))
+                    PillTab("Texte", viewMode == "plain", { vm.setSyncedLyrics(false) })
+                }
+                if (hasSync && viewMode == "synced") {
+                    RoundIconButton(
+                        icon = Icons.Filled.Tune,
+                        contentDescription = "Réglages des paroles",
+                        onClick = { showSettings = !showSettings },
+                        active = showSettings,
+                        modifier = Modifier.size(42.dp),
+                        iconSize = 20.dp,
+                    )
+                    RoundIconButton(
+                        icon = Icons.Filled.Fullscreen,
+                        contentDescription = "Paroles en plein écran",
+                        onClick = { fullscreen = true },
+                        modifier = Modifier.size(42.dp),
+                        iconSize = 20.dp,
+                    )
+                }
+            }
+            if (hasSync && viewMode == "synced" && showSettings) {
+                LyricsTools(
+                    offsetSec = lyricOffsetSec,
+                    autoScroll = autoScroll,
+                    align = lyricAlign,
+                    onNudge = { vm.nudgeLyrics(it) },
+                    onAutoScroll = { vm.setAutoScroll(it) },
+                    onSmaller = { vm.setLyricsScale(lyricsScale - 0.1f) },
+                    onLarger = { vm.setLyricsScale(lyricsScale + 0.1f) },
+                    onAlign = { vm.setLyricAlign(it) },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                )
+            }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = if (quoting) 118.dp else 16.dp),
+            ) {
+                if (hasSync && viewMode == "synced") {
+                    itemsIndexed(song.synced, key = { k, _ -> "line-$k" }) { k, line ->
+                        val active = k == activeIndex && isCurrent
+                        val past = isCurrent && k < activeIndex
+                        val selectedLine = quoting && k in selected
+                        val nextTime = song.synced.getOrNull(k + 1)?.timeMs ?: durMs
+                        val span = (nextTime - line.timeMs).coerceAtLeast(1L)
+                        val progress = ((effPos - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
+                        val remaining = (((nextTime - effPos).coerceAtLeast(0L)) + 999L) / 1000L
+                        SyncedLineRow(
+                            line = line,
+                            active = active,
+                            past = past,
+                            mine = isCurrent,
+                            selected = selectedLine,
+                            quoting = quoting,
+                            align = lyricAlign,
+                            fontSize = lineSize,
+                            gapFill = 1f - progress,
+                            gapRemainSec = if (remaining > 0) remaining.toInt() else null,
+                            showGap = active,
+                            onClick = {
+                                if (quoting) {
+                                    if (line.text.isNotBlank()) {
+                                        if (k in selected) selected.remove(k) else selected.add(k)
+                                    }
+                                } else {
+                                    vm.playSongAt(
+                                        song.id,
+                                        album?.songIds ?: listOf(song.id),
+                                        line.timeMs,
+                                    )
+                                }
+                            },
+                            onLongClick = if (quoting) null else ({
+                                if (line.text.isNotBlank()) {
+                                    quoting = true
+                                    if (k !in selected) selected.add(k)
+                                }
+                            }),
+                        )
+                    }
+                } else {
+                    item(key = "plain") {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
+                            val align = lyricAlignment(lyricAlign)
+                            if (hasLyrics) {
+                                Text(
+                                    text = song.lyrics.trim(),
+                                    color = palette.fg,
+                                    fontSize = ((if (wide) 21f else 20f) * lyricsScale).sp,
+                                    lineHeight = ((if (wide) 21f else 20f) * lyricsScale * 1.65f).sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = align,
+                                    modifier = Modifier
+                                        .widthIn(max = 820.dp)
+                                        .fillMaxWidth()
+                                        .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
+                                )
+                            } else {
+                                Text(
+                                    text = "Instrumental · sans paroles",
+                                    color = palette.muted,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(16.dp),
                                 )
                             }
                         }
                     }
                 }
+
+                item(key = "footer") {
+                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)) {
+                        if (hasSync && viewMode == "synced" && song.lrcBy.isNotBlank()) {
+                            Text(
+                                text = "Synchronisation par ${song.lrcBy}.",
+                                color = palette.dim,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
             }
+        }
+
+        // Quote selection bar floats above the lyrics.
+        if (quoting && hasSync && viewMode == "synced") {
+            val n = selected.size
+            val selMsg = when (n) {
+                0 -> "Cliquez ou faites glisser sur une ou plusieurs lignes"
+                1 -> "1 ligne sélectionnée"
+                else -> "$n lignes sélectionnées"
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.elev)
+                    .border(1.dp, palette.line, RoundedCornerShape(14.dp))
+                    .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = selMsg,
+                        color = palette.muted,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) { setQuoting(false) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Fermer la barre de citation", tint = palette.fg, modifier = Modifier.size(19.dp))
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (n > 0) {
+                        ToolChip("Effacer", { selected.clear() })
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    ToolChip(
+                        text = "Citer",
+                        onClick = { if (n > 0) quoteOpen = true },
+                        icon = Icons.Filled.FormatQuote,
+                        active = n > 0,
+                        enabled = n > 0,
+                    )
+                }
+            }
+        }
+    }
+
+    if (fullscreen) {
+        FullscreenLyrics(
+            song = song,
+            activeIndex = activeIndex,
+            isCurrent = isCurrent,
+            isPlaying = isPlaying,
+            autoScroll = autoScroll,
+            align = lyricAlign,
+            scale = lyricsScale,
+            onSeekLine = { line ->
+                vm.playSongAt(song.id, album?.songIds ?: listOf(song.id), line.timeMs)
+            },
+            onDismiss = { fullscreen = false },
+        )
+    }
+
+    if (quoteOpen) {
+        val picks = selected.sorted().mapNotNull { idx ->
+            song.synced.getOrNull(idx)?.takeIf { it.text.isNotBlank() }
+        }
+        if (picks.isNotEmpty()) {
+            QuoteDialog(
+                song = song,
+                album = album,
+                picks = picks,
+                quoteUrl = Exports.siteUrl(song),
+                palette = palette,
+                onDismiss = { quoteOpen = false },
+                onSaveFile = onSaveFile,
+                onToast = onToast,
+            )
+        } else {
+            quoteOpen = false
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Lyrics tools (site's #tools)
+// ---------------------------------------------------------------------------
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LyricsTools(
+    offsetSec: Float,
+    autoScroll: Boolean,
+    align: String,
+    onNudge: (Float) -> Unit,
+    onAutoScroll: (Boolean) -> Unit,
+    onSmaller: () -> Unit,
+    onLarger: () -> Unit,
+    onAlign: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalAppColors.current
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Décalage", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(6.dp))
+            RoundTextButton("−", "Afficher les paroles plus tard", { onNudge(-0.25f) })
+            Text(
+                text = fmtOffset(offsetSec),
+                color = p.fg,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(min = 52.dp).padding(horizontal = 4.dp),
+            )
+            RoundTextButton("+", "Afficher les paroles plus tôt", { onNudge(0.25f) })
+        }
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(role = Role.Checkbox) { onAutoScroll(!autoScroll) }
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (autoScroll) p.accent else p.elev)
+                    .border(1.dp, if (autoScroll) p.accent else p.fg.copy(alpha = 0.4f), RoundedCornerShape(4.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (autoScroll) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = p.onAccent, modifier = Modifier.size(14.dp))
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+            Text("Défilement auto", color = p.fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Texte", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(6.dp))
+            RoundTextButton("A−", "Texte plus petit", onSmaller)
+            Spacer(Modifier.width(4.dp))
+            RoundTextButton("A+", "Texte plus grand", onLarger)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Alignement", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(6.dp))
+            AlignButton(Icons.Filled.FormatAlignLeft, "Ancrer les paroles à gauche", align == "left") { onAlign("left") }
+            Spacer(Modifier.width(4.dp))
+            AlignButton(Icons.Filled.FormatAlignCenter, "Ancrer les paroles au centre", align == "center") { onAlign("center") }
+            Spacer(Modifier.width(4.dp))
+            AlignButton(Icons.Filled.FormatAlignRight, "Ancrer les paroles à droite", align == "right") { onAlign("right") }
+        }
+    }
+}
+
+@Composable
+private fun RoundTextButton(text: String, description: String, onClick: () -> Unit) {
+    val p = LocalAppColors.current
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(p.elev)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = p.fg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun AlignButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val p = LocalAppColors.current
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(if (selected) p.fg else p.elev)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = if (selected) p.bg else p.fg, modifier = Modifier.size(19.dp))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Synced lyric line (site's .line / .line.gap)
+// ---------------------------------------------------------------------------
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SyncedLineRow(
+    line: LyricLine,
+    active: Boolean,
+    past: Boolean,
+    mine: Boolean,
+    selected: Boolean,
+    quoting: Boolean,
+    align: String,
+    fontSize: TextUnit,
+    gapFill: Float,
+    gapRemainSec: Int?,
+    showGap: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val p = LocalAppColors.current
+    val outer = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 8.dp, vertical = 1.dp)
+
+    if (line.text.isBlank()) {
+        Box(
+            modifier = outer.height(28.dp).padding(horizontal = 13.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (showGap) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.foundation.Canvas(Modifier.weight(1f).height(4.dp)) {
+                        val r = size.height / 2f
+                        drawRoundRect(
+                            color = p.fg.copy(alpha = 0.18f),
+                            cornerRadius = CornerRadius(r, r),
+                        )
+                        val w = size.width * gapFill.coerceIn(0f, 1f)
+                        if (w > 0f) {
+                            drawRoundRect(
+                                color = p.accent.copy(alpha = 0.7f),
+                                size = Size(w, size.height),
+                                cornerRadius = CornerRadius(r, r),
+                            )
+                        }
+                    }
+                    if (gapRemainSec != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = fmtTimeSec(gapRemainSec),
+                            color = p.fg.copy(alpha = 0.7f),
+                            fontSize = (fontSize.value * 0.45f).coerceAtLeast(11f).sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val shape = RoundedCornerShape(10.dp)
+    val color = when {
+        selected -> p.fg
+        active -> p.accentText
+        mine && past -> p.fg.copy(alpha = 0.55f)
+        mine -> p.fg.copy(alpha = 0.38f)
+        else -> p.fg.copy(alpha = 0.55f)
+    }
+    val bg = when {
+        selected -> p.accent.copy(alpha = 0.28f)
+        active -> p.activeLineBg
+        else -> Color.Transparent
+    }
+    val clickModifier = if (quoting) {
+        Modifier.clickable(role = Role.Button, onClick = onClick)
+    } else {
+        Modifier.combinedClickable(
+            role = Role.Button,
+            onLongClick = onLongClick,
+            onClick = onClick,
+        )
+    }
+    Box(
+        modifier = outer
+            .clip(shape)
+            .background(bg)
+            .then(
+                if (active || selected) {
+                    Modifier.drawBehind {
+                        drawRect(
+                            color = if (selected) p.accent.copy(alpha = 0.4f) else p.accent,
+                            topLeft = Offset.Zero,
+                            size = Size(4.dp.toPx(), size.height),
+                        )
+                    }
+                } else Modifier,
+            )
+            .then(clickModifier)
+            .padding(horizontal = 13.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = line.text.trim(),
+            color = color,
+            fontSize = fontSize,
+            lineHeight = fontSize * 1.35f,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.2).sp,
+            textAlign = lyricAlignment(align),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fullscreen lyrics (site's body.lyrics-full)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun FullscreenLyrics(
+    song: Song,
+    activeIndex: Int,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    autoScroll: Boolean,
+    align: String,
+    scale: Float,
+    onSeekLine: (LyricLine) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = LocalAppColors.current
+    val view = LocalView.current
+    val state = rememberLazyListState()
+    val baseSize = 27f
+    val size = (baseSize * scale).sp
+
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    LaunchedEffect(activeIndex, autoScroll, isPlaying) {
+        if (!isCurrent || !autoScroll || activeIndex < 0) return@LaunchedEffect
+        val viewport = state.layoutInfo.viewportSize.height
+        state.animateScrollToItem(activeIndex, if (viewport > 0) -(viewport / 3) else 0)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(p.bg)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = song.title,
+                        color = p.muted,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(p.elev)
+                            .clickable(role = Role.Button, onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.FullscreenExit, contentDescription = "Quitter le plein écran", tint = p.fg, modifier = Modifier.size(22.dp))
+                    }
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    LazyColumn(
+                        state = state,
+                        modifier = Modifier.widthIn(max = 1100.dp).fillMaxWidth().fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 48.dp, top = 8.dp),
+                    ) {
+                        itemsIndexed(song.synced, key = { k, _ -> "fs-$k" }) { k, line ->
+                            SyncedLineRow(
+                                line = line,
+                                active = k == activeIndex && isCurrent,
+                                past = isCurrent && k < activeIndex,
+                                mine = isCurrent,
+                                selected = false,
+                                quoting = false,
+                                align = align,
+                                fontSize = size,
+                                gapFill = 1f,
+                                gapRemainSec = null,
+                                showGap = false,
+                                onClick = { onSeekLine(line) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Quote dialog (copy, link at moment, PNG, share)
+// ---------------------------------------------------------------------------
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuoteDialog(
+    song: Song,
+    album: Album?,
+    picks: List<LyricLine>,
+    quoteUrl: String,
+    palette: AppColors,
+    onDismiss: () -> Unit,
+    onSaveFile: (SaveFile) -> Unit,
+    onToast: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val quoteText = picks.joinToString("\n") { it.text.trim() }
+    val tMs = picks.minOf { it.timeMs }
+    val tSec = (tMs / 1000L).toInt()
+    val url = quoteUrl + (if (tSec > 0) "?t=$tSec" else "")
+    val albumTitle = album?.title ?: ""
+    val albumYear = album?.year ?: 0
+    val plain = quotePlainText(song.title, albumTitle, albumYear, quoteText, url)
+    val slug = Exports.slugNameFor(song.slug.ifBlank { song.title })
+    val filename = "matoub-lounes-$slug" + (if (tSec > 0) "-${tSec}s" else "") + ".png"
+    val heading = if (picks.size > 1) "Citer ${picks.size} lignes" else "Citer cette ligne"
+    val hint = if (tSec > 0) "Le lien ouvre la chanson à ${fmtTimeSec(tSec)}." else "Le lien ouvre la chanson."
+
+    val bitmap: ImageBitmap? = remember(quoteText, tSec, palette.id, song.id) {
+        runCatching {
+            renderQuoteBitmap(
+                songTitle = song.title,
+                albumTitle = albumTitle,
+                albumYear = albumYear,
+                text = quoteText,
+                timeSec = tSec,
+                palette = palette,
+            ).asImageBitmap()
+        }.getOrNull()
+    }
+    val pngBytes: ByteArray? = remember(bitmap) {
+        bitmap?.let { runCatching { it.asAndroidBitmap().toPngBytes() }.getOrNull() }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(palette.panel)
+                .padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = heading,
+                    color = palette.fg,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Fermer", tint = palette.fg, modifier = Modifier.size(20.dp))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = "Carte citation",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .clip(RoundedCornerShape(10.dp)),
+                )
+            } else {
+                Text(
+                    text = "« $quoteText »\n${song.title} · $albumTitle",
+                    color = palette.fg,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.elev)
+                        .padding(14.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ToolChip(
+                    text = "Copier la citation",
+                    onClick = {
+                        copyToClipboard(context, "Citation", plain)
+                        onToast("Citation copiée.")
+                    },
+                    icon = Icons.Filled.ContentCopy,
+                )
+                ToolChip(
+                    text = "Lien au moment",
+                    onClick = {
+                        copyToClipboard(context, "Lien", url)
+                        val msg = if (tSec > 0) "Lien copié, s’ouvre à ${fmtTimeSec(tSec)}." else "Lien copié."
+                        onToast(msg)
+                    },
+                    icon = Icons.Filled.Link,
+                )
+                ToolChip(
+                    text = "Image PNG",
+                    onClick = {
+                        if (pngBytes != null) {
+                            onSaveFile(SaveFile(filename, "image/png", pngBytes, "Image PNG enregistrée."))
+                        } else {
+                            onToast("Impossible de créer l’image.")
+                        }
+                    },
+                    icon = Icons.Filled.Download,
+                    enabled = pngBytes != null,
+                )
+                ToolChip(
+                    text = "Partager",
+                    onClick = {
+                        val ok = if (pngBytes != null) {
+                            shareBytesFile(
+                                context = context,
+                                chooserTitle = "Partager la citation",
+                                filename = filename,
+                                mime = "image/png",
+                                bytes = pngBytes,
+                                text = plain,
+                                subject = "Matoub Lounès — ${song.title}",
+                            )
+                        } else false
+                        if (!ok) {
+                            shareText(context, "Partager la citation", plain, "Matoub Lounès — ${song.title}")
+                        }
+                    },
+                    icon = Icons.Filled.Share,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = hint,
+                color = palette.muted,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

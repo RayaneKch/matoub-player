@@ -45,6 +45,9 @@ def library_data() -> dict:
                     "lyrics": song.plain,
                     "synced": synced,
                     "instrumental": not song.has_lyrics,
+                    "slug": song.slug,
+                    "path": song.url,
+                    "lrcBy": song.lrc_tags.get("by", ""),
                 }
             )
         album_entries.append(
@@ -55,6 +58,8 @@ def library_data() -> dict:
                 "cover": album.cover_url or "",
                 "archive": album.archive_url or "",
                 "songIds": ids,
+                "slug": album.slug,
+                "note": site.album_note(album),
             }
         )
 

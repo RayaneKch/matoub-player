@@ -16,6 +16,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import io.github.rayanekch.matoub.data.Library
+import io.github.rayanekch.matoub.data.Playlist
 import io.github.rayanekch.matoub.data.Prefs
 import io.github.rayanekch.matoub.data.Song
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 @OptIn(UnstableApi::class)
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
@@ -70,19 +72,52 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _recent = MutableStateFlow<List<Int>>(emptyList())
     val recent: StateFlow<List<Int>> = _recent.asStateFlow()
 
+    private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
+    val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
+
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
-    private val _sleepRemainingMs = MutableStateFlow(0L)
-    val sleepRemainingMs: StateFlow<Long> = _sleepRemainingMs.asStateFlow()
+    // ---- Preferences exposed as state ---------------------------------------
 
-    private val _sleepLabel = MutableStateFlow<String?>(null)
-    val sleepLabel: StateFlow<String?> = _sleepLabel.asStateFlow()
+    private val _theme = MutableStateFlow(prefs.theme)
+    val theme: StateFlow<String> = _theme.asStateFlow()
 
-    private val _sleepAtTrackEnd = MutableStateFlow(false)
-    val sleepAtTrackEnd: StateFlow<Boolean> = _sleepAtTrackEnd.asStateFlow()
+    private val _volume = MutableStateFlow(prefs.volume)
+    val volume: StateFlow<Float> = _volume.asStateFlow()
+
+    private val _muted = MutableStateFlow(prefs.muted)
+    val muted: StateFlow<Boolean> = _muted.asStateFlow()
+
+    private val _albumSort = MutableStateFlow(prefs.albumSort)
+    val albumSort: StateFlow<String> = _albumSort.asStateFlow()
+
+    private val _songSort = MutableStateFlow(prefs.songSort)
+    val songSort: StateFlow<String> = _songSort.asStateFlow()
+
+    private val _syncedLyrics = MutableStateFlow(prefs.syncedLyrics)
+    val syncedLyrics: StateFlow<Boolean> = _syncedLyrics.asStateFlow()
+
+    private val _lyricsScale = MutableStateFlow(prefs.lyricsScale.coerceIn(0.85f, 1.35f))
+    val lyricsScale: StateFlow<Float> = _lyricsScale.asStateFlow()
+
+    private val _lyricAlign = MutableStateFlow(prefs.lyricAlign.takeIf { it in ALIGNS } ?: "left")
+    val lyricAlign: StateFlow<String> = _lyricAlign.asStateFlow()
+
+    private val _lyricOffsetSec = MutableStateFlow(prefs.lyricOffsetSec.coerceIn(-30f, 30f))
+    val lyricOffsetSec: StateFlow<Float> = _lyricOffsetSec.asStateFlow()
+
+    private val _autoScroll = MutableStateFlow(prefs.autoScroll)
+    val autoScroll: StateFlow<Boolean> = _autoScroll.asStateFlow()
+
+    private val _lyricsOnPlay = MutableStateFlow(prefs.lyricsOnPlay)
+    val lyricsOnPlay: StateFlow<Boolean> = _lyricsOnPlay.asStateFlow()
 
     private var lib: Library? = null
+    private var startupResume: Pair<Int, Long>? = null
+
+    /** A paused song left at a saved position from the previous session (song id to position ms). */
+    val resumeOffer: Pair<Int, Long>? get() = startupResume
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var attached = false
@@ -95,8 +130,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var currentId: Int? = null
     private var lastRecordedId: Int? = null
 
-    private var sleepEndAt = 0L
-    private var sleepEndTrackId: Int? = null
     private var lastProgressSave = 0L
 
     private val listener = object : Player.Listener {
@@ -105,16 +138,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            val c = controller ?: return
-            syncState(c)
-            val stopId = sleepEndTrackId
-            if (stopId != null && reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
-                val newId = mediaItem?.mediaId?.toIntOrNull()
-                if (newId != stopId) {
-                    c.pause()
-                    clearSleepTimer()
-                }
-            }
+            controller?.let { syncState(it) }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -137,6 +161,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val byAudio = loaded.songs.associateBy { it.audio }
         _favorites.value = prefs.favoriteUrls().mapNotNull { byAudio[it]?.id }.toSet()
         _recent.value = prefs.recentUrls().mapNotNull { byAudio[it]?.id }
+        _playlists.value = prefs.loadPlaylists(loaded.songById.keys)
         // Stage the saved queue so the controller can pick it up once connected.
         val savedBase = prefs.savedBaseQueue().filter { loaded.songById.containsKey(it) }
         val savedOrder = prefs.savedPlayOrder().filter { loaded.songById.containsKey(it) }
@@ -146,6 +171,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         playOrder.addAll(savedOrder.ifEmpty { baseQueue }.distinct())
         shuffleOn = prefs.shuffle
         _shuffle.value = shuffleOn
+        val lastSong = prefs.lastSongId
+        val lastPos = prefs.lastPositionMs
+        startupResume = if (lastSong >= 0 && lastPos > 5000 && loaded.songById.containsKey(lastSong)) {
+            lastSong to lastPos
+        } else null
         val current = prefs.lastSongId.takeIf { it >= 0 && loaded.songById.containsKey(it) && it in playOrder }
             ?: playOrder.firstOrNull()
         currentId = current
@@ -198,6 +228,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         attached = true
         controller = c
         c.addListener(listener)
+        c.volume = if (_muted.value) 0f else _volume.value
         val loaded = lib
         val savedRepeat = prefs.repeatMode
         c.repeatMode = savedRepeat
@@ -265,27 +296,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     _positionMs.value = c.currentPosition.coerceAtLeast(0L)
                     if (id != null) _durationMs.value = resolveDuration(c, id)
                 }
-                val stopId = sleepEndTrackId
-                if (stopId != null) {
-                    if (id != stopId || c.playbackState == Player.STATE_ENDED) {
-                        clearSleepTimer()
-                    } else if (c.isPlaying && c.repeatMode == Player.REPEAT_MODE_ONE) {
-                        val duration = resolveDuration(c, id)
-                        if (duration > 0 && c.currentPosition >= duration - 300) {
-                            c.pause()
-                            clearSleepTimer()
-                        }
-                    }
-                }
-                if (sleepEndAt > 0) {
-                    val remaining = sleepEndAt - System.currentTimeMillis()
-                    if (remaining <= 0) {
-                        c.pause()
-                        clearSleepTimer()
-                    } else {
-                        _sleepRemainingMs.value = remaining
-                    }
-                }
                 val now = System.currentTimeMillis()
                 if (c.isPlaying && id != null && now - lastProgressSave > 5000) {
                     prefs.saveProgress(id, c.currentPosition.coerceAtLeast(0L))
@@ -302,12 +312,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val urls = prefs.recentUrls().toMutableList()
         urls.remove(url)
         urls.add(0, url)
-        if (urls.size > 60) {
-            while (urls.size > 60) urls.removeAt(urls.size - 1)
-        }
+        while (urls.size > 60) urls.removeAt(urls.size - 1)
         prefs.saveRecentUrls(urls)
         val byAudio = loaded.songs.associateBy { it.audio }
         _recent.value = urls.mapNotNull { byAudio[it]?.id }
+    }
+
+    fun clearRecent() {
+        prefs.saveRecentUrls(emptyList())
+        _recent.value = emptyList()
     }
 
     // ---- Playback commands -------------------------------------------------
@@ -321,7 +334,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         return if (first != null) listOf(first) + rest else rest
     }
 
-    private fun startBase(newBase: List<Int>, startId: Int?, shuffleMode: Boolean) {
+    private fun startBase(newBase: List<Int>, startId: Int?, shuffleMode: Boolean, startPositionMs: Long = 0L) {
         val c = controller ?: return
         val loaded = lib ?: return
         val clean = newBase.distinct().filter { loaded.songById.containsKey(it) }
@@ -336,7 +349,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val startIndex = if (startId != null) order.indexOf(startId).takeIf { it >= 0 } ?: 0 else 0
         val items = order.mapNotNull { musicItem(it) }
         if (items.size != order.size) return
-        c.setMediaItems(items, startIndex, 0L)
+        c.setMediaItems(items, startIndex, startPositionMs.coerceAtLeast(0L))
         c.prepare()
         c.play()
         lastRecordedId = null
@@ -344,6 +357,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _queue.value = order.toList()
         syncState(c)
         persistState()
+    }
+
+    /** Resume the song left paused in the previous session, at its saved position. */
+    fun resumePlayback() {
+        val c = controller ?: return
+        val offer = startupResume ?: return
+        startupResume = null
+        if (currentId == offer.first && c.currentMediaItem != null) {
+            if (c.currentPosition < 1000L && offer.second > 1000L) c.seekTo(offer.second)
+            c.play()
+        } else if (offer.first in baseQueue) {
+            startBase(baseQueue.toList(), offer.first, shuffleOn, offer.second)
+        } else {
+            startBase(listOf(offer.first), offer.first, false, offer.second)
+        }
+    }
+
+    fun dismissResume() {
+        startupResume = null
     }
 
     fun playSong(songId: Int, context: List<Int>) {
@@ -357,9 +389,40 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         startBase(context.ifEmpty { listOf(songId) }, songId, shuffleOn)
     }
 
+    fun playCollection(songIds: List<Int>, startId: Int? = null, shuffle: Boolean = false) {
+        startBase(songIds, startId, shuffle)
+    }
+
+    /** Play a song starting at [positionMs] (tapping a lyric line on its page). */
+    fun playSongAt(songId: Int, context: List<Int>, positionMs: Long) {
+        val c = controller ?: return
+        val loaded = lib ?: return
+        if (!loaded.songById.containsKey(songId)) return
+        val pos = positionMs.coerceAtLeast(0L)
+        if (currentId == songId && c.currentMediaItem != null) {
+            seekTo(pos)
+            c.play()
+            return
+        }
+        startBase(context.ifEmpty { listOf(songId) }, songId, shuffleOn, pos)
+    }
+
     fun playAlbum(albumId: Int, shuffle: Boolean = false) {
         val album = lib?.albumById?.get(albumId) ?: return
         startBase(album.songIds, null, shuffle)
+    }
+
+    /** "Écouter dans l'ordre": the whole discography in album order. */
+    fun playAllInOrder() {
+        val loaded = lib ?: return
+        startBase(loaded.allSongIds, null, false)
+    }
+
+    /** "Mélanger les albums": every album in a random album order, tracks in album order. */
+    fun shuffleAlbums() {
+        val loaded = lib ?: return
+        val ids = loaded.albums.shuffled().flatMap { it.songIds }
+        startBase(ids, null, false)
     }
 
     fun shuffleAll() {
@@ -509,6 +572,38 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         persist()
     }
 
+    fun moveQueueItem(from: Int, to: Int) {
+        val c = controller ?: return
+        if (from !in playOrder.indices) return
+        val dest = to.coerceIn(0, playOrder.lastIndex)
+        if (from == dest) return
+        val id = playOrder.removeAt(from)
+        playOrder.add(dest, id)
+        c.moveMediaItem(from, dest)
+        if (!shuffleOn) {
+            baseQueue.clear()
+            baseQueue.addAll(playOrder)
+        }
+        _queue.value = playOrder.toList()
+        persist()
+    }
+
+    fun clearQueue() {
+        val c = controller ?: return
+        c.stop()
+        c.clearMediaItems()
+        baseQueue.clear()
+        playOrder.clear()
+        currentId = null
+        lastRecordedId = null
+        _currentSongId.value = null
+        _queue.value = emptyList()
+        _isPlaying.value = false
+        _positionMs.value = 0L
+        _durationMs.value = 0L
+        prefs.saveQueue(emptyList(), emptyList(), shuffleOn)
+    }
+
     fun jumpToQueue(index: Int) {
         val c = controller ?: return
         if (index !in playOrder.indices) return
@@ -525,49 +620,173 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _favorites.value = urls.mapNotNull { url -> loaded.songs.firstOrNull { it.audio == url }?.id }.toSet()
     }
 
-    // ---- Lyrics preferences ------------------------------------------------
+    // ---- Volume -------------------------------------------------------------
 
-    var syncedLyrics: Boolean
-        get() = prefs.syncedLyrics
-        set(value) {
-            prefs.syncedLyrics = value
+    fun setVolume(value: Float) {
+        val v = value.coerceIn(0f, 1f)
+        _volume.value = v
+        prefs.volume = v
+        if (_muted.value && v > 0f) {
+            _muted.value = false
+            prefs.muted = false
         }
-
-    var lyricsScale: Float
-        get() = prefs.lyricsScale.coerceIn(0.85f, 1.35f)
-        set(value) {
-            prefs.lyricsScale = value.coerceIn(0.85f, 1.35f)
-        }
-
-    // ---- Sleep timer -------------------------------------------------------
-
-    fun setSleepTimer(minutes: Int) {
-        if (controller == null || currentId == null) return
-        sleepEndTrackId = null
-        sleepEndAt = System.currentTimeMillis() + minutes * 60_000L
-        _sleepRemainingMs.value = minutes * 60_000L
-        _sleepLabel.value = "$minutes min"
-        _sleepAtTrackEnd.value = false
+        controller?.volume = if (_muted.value) 0f else v
     }
 
-    fun setSleepAtTrackEnd() {
-        val id = currentId ?: return
-        if (controller == null) return
-        sleepEndTrackId = id
-        sleepEndAt = 0L
-        _sleepRemainingMs.value = 0L
-        _sleepLabel.value = "Fin du morceau"
-        _sleepAtTrackEnd.value = true
+    fun toggleMute() = setMuted(!_muted.value)
+
+    fun setMuted(value: Boolean) {
+        _muted.value = value
+        prefs.muted = value
+        controller?.volume = if (value) 0f else _volume.value
     }
 
-    fun cancelSleepTimer() = clearSleepTimer()
+    // ---- Playlists ----------------------------------------------------------
 
-    private fun clearSleepTimer() {
-        sleepEndAt = 0L
-        sleepEndTrackId = null
-        _sleepRemainingMs.value = 0L
-        _sleepLabel.value = null
-        _sleepAtTrackEnd.value = false
+    private fun updatePlaylists(list: List<Playlist>) {
+        _playlists.value = list
+        prefs.savePlaylists(list)
+    }
+
+    fun createPlaylist(name: String, songIds: List<Int> = emptyList()): Playlist {
+        val loaded = lib
+        val clean = songIds.distinct().filter { loaded?.songById?.containsKey(it) == true }
+        val cleanName = name.trim().take(60).ifBlank { "Ma playlist ${_playlists.value.size + 1}" }
+        val now = System.currentTimeMillis()
+        val pl = Playlist(
+            id = "p" + UUID.randomUUID().toString().replace("-", "").take(10),
+            name = cleanName,
+            songIds = clean,
+            created = now,
+            updated = now,
+        )
+        updatePlaylists(listOf(pl) + _playlists.value)
+        return pl
+    }
+
+    fun renamePlaylist(playlistId: String, name: String) {
+        val cleanName = name.trim().take(60)
+        if (cleanName.isEmpty()) return
+        val now = System.currentTimeMillis()
+        updatePlaylists(
+            _playlists.value.map {
+                if (it.id == playlistId) it.copy(name = cleanName, updated = now) else it
+            },
+        )
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        updatePlaylists(_playlists.value.filterNot { it.id == playlistId })
+    }
+
+    fun addSongToPlaylist(playlistId: String, songId: Int) {
+        val loaded = lib ?: return
+        if (!loaded.songById.containsKey(songId)) return
+        val now = System.currentTimeMillis()
+        updatePlaylists(
+            _playlists.value.map {
+                if (it.id == playlistId && songId !in it.songIds) {
+                    it.copy(songIds = it.songIds + songId, updated = now)
+                } else {
+                    it
+                }
+            },
+        )
+    }
+
+    fun toggleSongInPlaylist(playlistId: String, songId: Int): Boolean {
+        val loaded = lib ?: return false
+        if (!loaded.songById.containsKey(songId)) return false
+        var added = false
+        val now = System.currentTimeMillis()
+        updatePlaylists(
+            _playlists.value.map { pl ->
+                if (pl.id != playlistId) return@map pl
+                if (songId in pl.songIds) {
+                    pl.copy(songIds = pl.songIds - songId, updated = now)
+                } else {
+                    added = true
+                    pl.copy(songIds = pl.songIds + songId, updated = now)
+                }
+            },
+        )
+        return added
+    }
+
+    fun removeSongFromPlaylist(playlistId: String, songId: Int) {
+        val now = System.currentTimeMillis()
+        updatePlaylists(
+            _playlists.value.map {
+                if (it.id == playlistId) it.copy(songIds = it.songIds - songId, updated = now) else it
+            },
+        )
+    }
+
+    fun playPlaylist(playlistId: String, shuffle: Boolean = false, startSongId: Int? = null) {
+        val pl = _playlists.value.firstOrNull { it.id == playlistId } ?: return
+        startBase(pl.songIds, startSongId, shuffle)
+    }
+
+    fun saveQueueAsPlaylist(name: String): Playlist? {
+        if (playOrder.isEmpty()) return null
+        return createPlaylist(name, playOrder.toList())
+    }
+
+    fun importPlaylist(name: String, m3uText: String): Playlist? {
+        val loaded = lib ?: return null
+        val ids = Library.songIdsFromM3U(m3uText, loaded.songs)
+        if (ids.isEmpty()) return null
+        return createPlaylist(name.ifBlank { "Playlist importée" }, ids)
+    }
+
+    // ---- View / lyrics preferences -----------------------------------------
+
+    fun setTheme(themeId: String) {
+        prefs.theme = themeId
+        _theme.value = themeId
+    }
+
+    fun setAlbumSort(value: String) {
+        prefs.albumSort = value
+        _albumSort.value = value
+    }
+
+    fun setSongSort(value: String) {
+        prefs.songSort = value
+        _songSort.value = value
+    }
+
+    fun setSyncedLyrics(enabled: Boolean) {
+        prefs.syncedLyrics = enabled
+        _syncedLyrics.value = enabled
+    }
+
+    fun setLyricsScale(value: Float) {
+        val v = value.coerceIn(0.85f, 1.35f)
+        prefs.lyricsScale = v
+        _lyricsScale.value = v
+    }
+
+    fun setLyricAlign(align: String) {
+        if (align !in ALIGNS) return
+        prefs.lyricAlign = align
+        _lyricAlign.value = align
+    }
+
+    fun nudgeLyrics(deltaSec: Float) {
+        val v = (_lyricOffsetSec.value + deltaSec).coerceIn(-30f, 30f)
+        prefs.lyricOffsetSec = v
+        _lyricOffsetSec.value = v
+    }
+
+    fun setAutoScroll(enabled: Boolean) {
+        prefs.autoScroll = enabled
+        _autoScroll.value = enabled
+    }
+
+    fun setLyricsOnPlay(enabled: Boolean) {
+        prefs.lyricsOnPlay = enabled
+        _lyricsOnPlay.value = enabled
     }
 
     fun clearError() {
@@ -594,5 +813,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         controller = null
         controllerFuture = null
         super.onCleared()
+    }
+
+    companion object {
+        val ALIGNS = setOf("left", "center", "right")
     }
 }

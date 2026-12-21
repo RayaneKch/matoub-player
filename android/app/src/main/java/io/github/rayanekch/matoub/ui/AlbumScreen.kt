@@ -1,10 +1,13 @@
 package io.github.rayanekch.matoub.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,177 +16,194 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.rayanekch.matoub.data.Album
+import io.github.rayanekch.matoub.data.Exports
 import io.github.rayanekch.matoub.data.Library
 
+fun volumeLabel(vol: String): String {
+    val m = Regex("^Vol\\.?\\s*(\\d+)\\s*-\\s*(.+)$", RegexOption.IGNORE_CASE).matchEntire(vol.trim())
+    return if (m != null) "Vol. ${m.groupValues[1]} · ${m.groupValues[2].trim()}" else vol
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AlbumScreen(
     album: Album,
     library: Library,
     currentSongId: Int?,
+    isPlaying: Boolean,
     favorites: Set<Int>,
-    onBack: () -> Unit,
-    onPlayAlbum: (Int, Boolean) -> Unit,
-    onSongClick: (Int, List<Int>) -> Unit,
+    onPlayAlbum: (shuffle: Boolean) -> Unit,
+    onPlaySong: (Int) -> Unit,
+    onOpenSong: (Int) -> Unit,
     onToggleFavorite: (Int) -> Unit,
     onPlayNext: (Int) -> Unit,
     onAddToQueue: (Int) -> Unit,
+    onAddToPlaylist: (Int) -> Unit,
+    onDownloadAlbumZip: (Album) -> Unit,
+    onDownloadSongLyrics: (io.github.rayanekch.matoub.data.Song) -> Unit,
 ) {
-    val uriHandler = LocalUriHandler.current
-    val duration = library.albumDurationSec(album)
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Ink)
-            .statusBarsPadding(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, end = 12.dp, top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Retour",
-                    tint = Color.White,
-                )
-            }
-            Text(
-                text = "Album",
-                color = TextMuted,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-        }
+    val p = LocalAppColors.current
+    val context = LocalContext.current
+    val songs = remember(album, library) { album.songIds.mapNotNull { library.songById[it] } }
+    val totalSec = remember(album, library) { library.albumDurationSec(album) }
+    val yearPrefix = if (album.year > 0) "${album.year} · " else ""
+    val meta = "Matoub Lounès · $yearPrefix${songCountLabelSite(songs.size)} · ${fmtTotal(totalSec)}"
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(p.bg)) {
+        val wide = maxWidth >= 600.dp
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 20.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
         ) {
             item(key = "header") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .background(heroBrush(p))
+                        .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 14.dp),
                 ) {
-                    Spacer(Modifier.height(6.dp))
-                    Cover(
-                        url = album.cover,
-                        modifier = Modifier.size(216.dp),
-                        cornerRadius = 14.dp,
-                        contentDescription = "Pochette de ${album.title}",
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    Text(
-                        text = album.title,
-                        color = Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 27.sp,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "${album.year} · ${songCountLabel(album.songIds.size)} · ${fmtTotal(duration)}",
-                        color = TextMuted,
-                        fontSize = 13.sp,
-                    )
-                    if (album.archive.isNotBlank()) {
-                        TextButton(onClick = { runCatching { uriHandler.openUri(album.archive) } }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = null,
-                                tint = TextMuted,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Spacer(Modifier.size(6.dp))
-                            Text("Internet Archive", color = TextMuted, fontSize = 12.sp)
+                    if (wide) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Cover(album.cover, Modifier.size(150.dp), 6.dp, contentDescription = "Pochette de l’album ${album.title}")
+                            Spacer(Modifier.width(18.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("ALBUM", color = p.fg.copy(alpha = 0.92f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                                Spacer(Modifier.height(4.dp))
+                                Text(album.title, color = p.fg, fontSize = 42.sp, lineHeight = 44.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp, maxLines = 3)
+                                Spacer(Modifier.height(8.dp))
+                                Text(meta, color = p.fg.copy(alpha = 0.84f), fontSize = 13.sp, lineHeight = 18.sp)
+                            }
                         }
+                    } else {
+                        Cover(album.cover, Modifier.size(132.dp), 6.dp, contentDescription = "Pochette de l’album ${album.title}")
+                        Spacer(Modifier.height(14.dp))
+                        Text("ALBUM", color = p.fg.copy(alpha = 0.92f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(album.title, color = p.fg, fontSize = 32.sp, lineHeight = 34.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.6).sp, maxLines = 3)
+                        Spacer(Modifier.height(8.dp))
+                        Text(meta, color = p.fg.copy(alpha = 0.84f), fontSize = 13.sp, lineHeight = 18.sp)
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Button(
-                            onClick = { onPlayAlbum(album.id, false) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Accent,
-                                contentColor = Color.Black,
-                            ),
-                            shape = RoundedCornerShape(50),
-                            contentPadding = PaddingValues(horizontal = 26.dp, vertical = 11.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.size(6.dp))
-                            Text("Lecture", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        }
-                        Spacer(Modifier.size(10.dp))
-                        OutlinedButton(
-                            onClick = { onPlayAlbum(album.id, true) },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                            border = BorderStroke(1.dp, Color(0xFF444444)),
-                            shape = RoundedCornerShape(50),
-                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 11.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Shuffle,
-                                contentDescription = null,
-                                modifier = Modifier.size(19.dp),
-                            )
-                            Spacer(Modifier.size(6.dp))
-                            Text("Aléatoire", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
                 }
             }
-            itemsIndexed(album.songIds, key = { _, id -> id }) { idx, songId ->
-                val song = library.songById[songId] ?: return@itemsIndexed
-                SongRow(
-                    song = song,
-                    subtitle = song.volume.ifBlank { album.year.toString() },
-                    isCurrent = currentSongId == song.id,
-                    isPlaying = false,
-                    isFavorite = song.id in favorites,
-                    onClick = { onSongClick(song.id, album.songIds) },
-                    onToggleFavorite = { onToggleFavorite(song.id) },
-                    onPlayNext = { onPlayNext(song.id) },
-                    onAddToQueue = { onAddToQueue(song.id) },
-                    index = idx + 1,
-                )
+
+            item(key = "actions") {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(p.accent)
+                            .clickable(role = Role.Button) { onPlayAlbum(false) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Lire l’album", tint = p.onAccent, modifier = Modifier.size(30.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(p.elev)
+                            .clickable(role = Role.Button) { onPlayAlbum(true) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Shuffle, contentDescription = "Mélanger l’album", tint = p.fg, modifier = Modifier.size(22.dp))
+                    }
+                    ToolChip("Partager", {
+                        shareUrl(
+                            context = context,
+                            chooserTitle = "Partager l’album",
+                            url = Exports.albumUrl(album),
+                            title = "${album.title} · Matoub Lounès",
+                        )
+                    }, icon = Icons.Filled.Share)
+                    ToolChip(
+                        "ZIP",
+                        { onDownloadAlbumZip(album) },
+                        icon = Icons.Filled.Download,
+                    )
+                    if (album.archive.isNotBlank()) {
+                        ToolChip(
+                            "Internet Archive",
+                            { openUrl(context, album.archive) },
+                            icon = Icons.Filled.OpenInNew,
+                        )
+                    }
+                }
+            }
+
+            if (album.note.isNotBlank()) {
+                item(key = "note") {
+                    Text(
+                        text = album.note,
+                        color = p.fg,
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    )
+                }
+            }
+
+            itemsIndexed(songs, key = { _, s -> s.id }) { position, song ->
+                val prev = songs.getOrNull(position - 1)
+                val showVolume = song.volume.isNotBlank() && (prev == null || prev.volume != song.volume)
+                Column(Modifier.padding(horizontal = 8.dp)) {
+                    if (showVolume) {
+                        Text(
+                            text = volumeLabel(song.volume).uppercase(),
+                            color = p.dim,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.9.sp,
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
+                        )
+                    }
+                    SongRow(
+                        song = song,
+                        albumTitle = "",
+                        albumYear = album.year,
+                        index = position + 1,
+                        isCurrent = currentSongId == song.id,
+                        isPlaying = isPlaying && currentSongId == song.id,
+                        isFavorite = song.id in favorites,
+                        onClick = { onPlaySong(song.id) },
+                        onFavorite = { onToggleFavorite(song.id) },
+                        onPlayNext = { onPlayNext(song.id) },
+                        onAddToQueue = { onAddToQueue(song.id) },
+                        onAddToPlaylist = { onAddToPlaylist(song.id) },
+                        showSubtitle = false,
+                        onOpenSong = { onOpenSong(song.id) },
+                        onDownloadLyrics = { onDownloadSongLyrics(song) },
+                    )
+                }
             }
         }
     }

@@ -17,8 +17,12 @@ data class Song(
     val lyrics: String,
     val synced: List<LyricLine>,
     val instrumental: Boolean,
+    val slug: String = "",
+    val path: String = "",
+    val lrcBy: String = "",
 ) {
     val lyricLines: List<String> get() = lyrics.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val hasLyrics: Boolean get() = lyrics.isNotBlank()
 }
 
 data class Album(
@@ -28,6 +32,8 @@ data class Album(
     val cover: String,
     val archive: String,
     val songIds: List<Int>,
+    val slug: String = "",
+    val note: String = "",
 )
 
 data class SearchHit(val songId: Int, val lineIndex: Int, val score: Int)
@@ -132,6 +138,97 @@ class Library(val albums: List<Album>, val songs: List<Song>) {
             return out.toString()
         }
 
+        /** Alphabetical key used by the all-songs index (keeps accents out, folds Kabyle letters). */
+        fun songAlphaKey(title: String): String {
+            val lowered = title.lowercase()
+                .replace("ɣ", "g").replace("ɛ", "e").replace("ε", "e")
+                .replace("œ", "oe").replace("æ", "ae")
+            val decomposed = Normalizer.normalize(lowered, Normalizer.Form.NFD)
+            return combining.replace(decomposed, "")
+        }
+
+        /**
+         * Source ranges matching the search terms using the same Kabyle-friendly folding as [normalize].
+         * Used to highlight titles / snippets in search results.
+         */
+        fun highlightRanges(source: String, query: String): List<IntRange> {
+            val terms = query.trim().split(Regex("\\s+")).map(::normalize).filter { it.isNotEmpty() }
+            if (terms.isEmpty() || source.isEmpty()) return emptyList()
+            val text = StringBuilder()
+            val starts = ArrayList<Int>(source.length)
+            val ends = ArrayList<Int>(source.length)
+            var i = 0
+            while (i < source.length) {
+                val cp = source.codePointAt(i)
+                val len = Character.charCount(cp)
+                val ch = String(Character.toChars(cp)).lowercase()
+                val mapped = when (ch) {
+                    "ɣ" -> "gh"
+                    "ɛ", "ε" -> "3"
+                    "œ" -> "oe"
+                    "æ" -> "ae"
+                    else -> {
+                        val d = Normalizer.normalize(ch, Normalizer.Form.NFD)
+                        val stripped = combining.replace(d, "")
+                        stripped.map { c -> if (c in 'a'..'z' || c in '0'..'9') c else ' ' }.joinToString("")
+                    }
+                }
+                for (c in mapped) {
+                    text.append(c)
+                    starts.add(i)
+                    ends.add(i + len)
+                }
+                i += len
+            }
+            val folded = text.toString()
+            val raw = ArrayList<IntRange>()
+            for (term in terms) {
+                var from = 0
+                while (true) {
+                    val at = folded.indexOf(term, from)
+                    if (at < 0) break
+                    val endIdx = at + term.length - 1
+                    if (endIdx in starts.indices) raw.add(starts[at]..(ends[endIdx] - 1))
+                    from = at + term.length
+                }
+            }
+            if (raw.isEmpty()) return emptyList()
+            raw.sortBy { it.first }
+            val merged = ArrayList<IntRange>()
+            for (r in raw) {
+                val last = merged.lastOrNull()
+                if (last != null && r.first <= last.last + 1) {
+                    merged[merged.lastIndex] = last.first..maxOf(last.last, r.last)
+                } else {
+                    merged.add(r)
+                }
+            }
+            return merged
+        }
+
+        /** Resolve an M3U playlist text to song ids (matches audio URLs or `#EXTINF` titles). */
+        fun songIdsFromM3U(text: String, songs: List<Song>): List<Int> {
+            val byAudio = songs.associateBy { it.audio }
+            val byTitle = songs.associateBy { normalize(it.title) }
+            val out = ArrayList<Int>()
+            var pendingTitle: String? = null
+            for (rawLine in text.lineSequence()) {
+                val line = rawLine.trim()
+                if (line.isEmpty()) continue
+                if (line.startsWith("#EXTINF", ignoreCase = true)) {
+                    pendingTitle = line.substringAfterLast(',', "").trim().takeIf { it.isNotEmpty() }
+                    continue
+                }
+                if (line.startsWith("#")) continue
+                val song = byAudio[line]
+                    ?: songs.firstOrNull { it.slug.isNotBlank() && line.endsWith("/" + it.slug) }
+                    ?: pendingTitle?.let { byTitle[normalize(it)] }
+                if (song != null && song.id !in out) out.add(song.id)
+                pendingTitle = null
+            }
+            return out
+        }
+
         fun fromAssets(context: Context): Library {
             val raw = context.assets.open("library.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
             val root = JSONObject(raw)
@@ -155,6 +252,9 @@ class Library(val albums: List<Album>, val songs: List<Song>) {
                     lyrics = o.optString("lyrics", ""),
                     synced = synced,
                     instrumental = o.optBoolean("instrumental", false),
+                    slug = o.optString("slug", ""),
+                    path = o.optString("path", ""),
+                    lrcBy = o.optString("lrcBy", ""),
                 )
             }
             val albums = ArrayList<Album>()
@@ -171,6 +271,8 @@ class Library(val albums: List<Album>, val songs: List<Song>) {
                     cover = o.optString("cover", ""),
                     archive = o.optString("archive", ""),
                     songIds = ids,
+                    slug = o.optString("slug", ""),
+                    note = o.optString("note", ""),
                 )
             }
             return Library(albums, songs)

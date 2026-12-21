@@ -104,11 +104,17 @@ The Android app in `android/` is native Kotlin with Jetpack Compose (Material 3)
 
 ### App features
 
-- **Home**: a 2-column album grid sortable by year, title or track count; all songs; favorites; and instant search across titles, albums and lyrics (Kabyle-friendly: `gh` ? ?, `3` ? ?, underdots ignored).
-- **Album pages**: cover, year, track count, total length, track list and play/shuffle buttons.
-- **Player**: seek bar, previous/next, shuffle, repeat (off / all / one), play next, add to queue, queue sheet, sleep timer (15/30/45/60 minutes or end of track) and background playback with a media notification plus lock-screen and headset controls.
-- **Synced lyrics**: the current line is highlighted and auto-scrolled, tap any line to jump to that moment, an interlude bar counts down long gaps, plus plain-lyrics mode, text size controls and an instrumental fallback.
-- **Memory**: favorites, recently played, queue, shuffle/repeat mode and the last track and position are saved locally so the app reopens where it left off.
+- **Native shell**: bottom navigation with four tabs (Accueil, Recherche, Index, Biblioth?que), compact per-screen top bar with back and overflow (file d’attente, thème, paroles à la lecture, l’artiste, à propos), and a docked mini player that only appears once a track is loaded.
+- **Home**: a 2-column album grid sortable by year, title or track count, shuffle/play-all actions, and a resume banner for the previous session (« Reprendre » or dismiss) with a remembered queue and position.
+- **Recherche**: its own tab with a native auto-focused search field and instant results across titles, albums and lyrics (Kabyle-friendly: `gh` → ɣ, `3` → ʕ, underdots ignored), with matching text highlighted.
+- **Index**: all 224 songs alphabetically with a fast-scroll alphabet rail, sortable by title, album or duration, plus favorites and per-row actions (play next, add to queue, add to playlist, download lyrics).
+- **Bibliothèque**: favorites, recently played, and playlists (create, rename, delete, add/remove songs, play, import, export M3U/JSON, share).
+- **Album pages**: cover, year, track count, total length, track list, play/shuffle buttons, lyrics ZIP export, and an Internet Archive link.
+- **Bespoke Now Playing**: full-screen native player with large cover, title/artist/album, seek bar, shuffle, previous/next, repeat (off / all / one), favorite, playlist, queue and share actions, plus an overflow menu (queue, playlist, share, copy lyrics, `.txt`, `.lrc`, Internet Archive).
+- **Synced lyrics**: Synchro/Texte tabs, the current line highlighted and auto-scrolled, tap any line to jump to that moment, timing offset, text size, alignment and auto-scroll controls, an interlude bar counting down long gaps, fullscreen lyrics, quote selection with copy/PNG image/text/`.txt`, and an instrumental fallback.
+- **Look and feel**: 13 persisted themes applied instantly across the whole app, including the player.
+- **Memory**: favorites, recently played, playlists, queue, shuffle/repeat mode, lyrics preferences, theme and the last track and position are saved locally so the app reopens where it left off.
+- **Playback**: background playback with a media notification, lock-screen and headset controls; audio streams from archive.org.
 
 ### Build locally
 
